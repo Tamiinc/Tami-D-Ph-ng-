@@ -1,0 +1,335 @@
+import 'dotenv/config';
+import express from 'express';
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import { handleLiveKitTokenRequest } from './lib/server/livekitToken.js';
+import { handleCallAvailabilityRequest } from './lib/server/callAvailabilityHandler.js';
+import { handleCleanupExpiredRequest } from './lib/server/cleanupExpiredMessages.js';
+import { handleAiRouterRequest } from './lib/server/aiRouter.js';
+import { handlePostsRequest } from './lib/server/postsHandler.js';
+import { handleJournalsRequest } from './lib/server/journalsHandler.js';
+import { handleEventsRequest } from './lib/server/eventsHandler.js';
+import { handleMediaRequest } from './lib/server/mediaHandler.js';
+import { handleFilesRequest } from './lib/server/filesHandler.js';
+import { handleVerificationRequest } from './lib/server/verificationHandler.js';
+import { handleGroupsRequest } from './lib/server/groupsHandler.js';
+import { handleVersionRequest } from './lib/server/versionHandler.js';
+import { handleIpLocationRequest } from './lib/server/ipLocationHandler.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+async function startServer() {
+  const app = express();
+  app.use(express.json({ limit: '35mb' }));
+
+  // LiveKit Token generation endpoint (shares exact verification & issuance logic with Vercel Function)
+  app.all(['/api/livekit-token', '/api/calls/token'], async (req, res) => {
+    const result = await handleLiveKitTokenRequest({
+      httpMethod: req.method.toUpperCase(),
+      headers: req.headers as Record<string, string | string[] | undefined>,
+      body: req.method === 'POST' ? JSON.stringify(req.body ?? {}) : null,
+    });
+
+    if (result.headers) {
+      for (const [k, v] of Object.entries(result.headers)) {
+        res.setHeader(k, v);
+      }
+    }
+    return res.status(result.statusCode).send(result.body);
+  });
+
+  // Authoritative callee availability verification endpoint for smart waiting chime vs ringing routing
+  app.all(['/api/call-availability', '/api/calls/availability'], async (req, res) => {
+    const result = await handleCallAvailabilityRequest({
+      httpMethod: req.method.toUpperCase(),
+      headers: req.headers as Record<string, string | string[] | undefined>,
+      body: req.method === 'POST' ? JSON.stringify(req.body ?? {}) : null,
+      bodyObj: req.method === 'POST' ? req.body : undefined,
+    });
+
+    if (result.headers) {
+      for (const [k, v] of Object.entries(result.headers)) {
+        res.setHeader(k, v);
+      }
+    }
+    return res.status(result.statusCode).send(result.body);
+  });
+
+  // Unified calls endpoint supporting query action
+  app.all('/api/calls', async (req, res) => {
+    const action = req.query.action || req.query.target;
+    if (action === 'availability') {
+      const result = await handleCallAvailabilityRequest({
+        httpMethod: req.method.toUpperCase(),
+        headers: req.headers as Record<string, string | string[] | undefined>,
+        body: req.method === 'POST' ? JSON.stringify(req.body ?? {}) : null,
+        bodyObj: req.method === 'POST' ? req.body : undefined,
+      });
+      if (result.headers) {
+        for (const [k, v] of Object.entries(result.headers)) {
+          res.setHeader(k, v);
+        }
+      }
+      return res.status(result.statusCode).send(result.body);
+    }
+    const result = await handleLiveKitTokenRequest({
+      httpMethod: req.method.toUpperCase(),
+      headers: req.headers as Record<string, string | string[] | undefined>,
+      body: req.method === 'POST' ? JSON.stringify(req.body ?? {}) : null,
+    });
+    if (result.headers) {
+      for (const [k, v] of Object.entries(result.headers)) {
+        res.setHeader(k, v);
+      }
+    }
+    return res.status(result.statusCode).send(result.body);
+  });
+
+  // Tami Intelligence 5.0 Unified Chat, Tool Calling & AI Router (/api/chat, /api/ai, legacy /api/gemini)
+  app.all(['/api/chat', '/api/ai', '/api/gemini'], async (req, res) => {
+    const result = await handleAiRouterRequest({
+      httpMethod: req.method.toUpperCase(),
+      headers: req.headers as Record<string, string | string[] | undefined>,
+      body: req.body,
+      clientIp: req.ip,
+    });
+
+    for (const [k, v] of Object.entries(result.headers)) {
+      res.setHeader(k, v);
+    }
+    return res.status(result.statusCode).send(result.body);
+  });
+
+  // Posts CRUD & Ownership API
+  app.all('/api/posts', async (req, res) => {
+    const result = await handlePostsRequest({
+      httpMethod: req.method.toUpperCase(),
+      headers: req.headers as Record<string, string | string[] | undefined>,
+      body: req.method === 'GET' ? null : JSON.stringify(req.body ?? {}),
+      query: req.query as Record<string, string | string[] | undefined>,
+    });
+
+    for (const [k, v] of Object.entries(result.headers)) {
+      res.setHeader(k, v);
+    }
+    return res.status(result.statusCode).send(result.body);
+  });
+
+  // Journals (Nhật ký) CRUD & Privacy API
+  app.all('/api/journals', async (req, res) => {
+    const result = await handleJournalsRequest({
+      httpMethod: req.method.toUpperCase(),
+      headers: req.headers as Record<string, string | string[] | undefined>,
+      body: req.method === 'GET' ? null : JSON.stringify(req.body ?? {}),
+      query: req.query as Record<string, string | string[] | undefined>,
+    });
+
+    for (const [k, v] of Object.entries(result.headers)) {
+      res.setHeader(k, v);
+    }
+    return res.status(result.statusCode).send(result.body);
+  });
+
+  // Profile & Business Events CRUD & RSVP API
+  app.all('/api/events', async (req, res) => {
+    const result = await handleEventsRequest({
+      httpMethod: req.method.toUpperCase(),
+      headers: req.headers as Record<string, string | string[] | undefined>,
+      body: req.method === 'GET' ? null : JSON.stringify(req.body ?? {}),
+      query: req.query as Record<string, string | string[] | undefined>,
+    });
+
+    for (const [k, v] of Object.entries(result.headers)) {
+      res.setHeader(k, v);
+    }
+    return res.status(result.statusCode).send(result.body);
+  });
+
+  // Media Validation, Cloudinary Upload & Metadata Registry API
+  app.all('/api/media', async (req, res) => {
+    const contentType = String(req.headers['content-type'] || '').toLowerCase();
+    const isMultipart = contentType.includes('multipart/form-data');
+    const result = await handleMediaRequest({
+      httpMethod: req.method.toUpperCase(),
+      headers: req.headers as Record<string, string | string[] | undefined>,
+      body: req.method === 'GET' || isMultipart ? null : JSON.stringify(req.body ?? {}),
+      bodyObj: req.method === 'GET' || isMultipart ? undefined : req.body,
+      rawReq: req,
+      query: req.query as Record<string, string | string[] | undefined>,
+    });
+
+    for (const [k, v] of Object.entries(result.headers)) {
+      res.setHeader(k, v);
+    }
+    return res.status(result.statusCode).send(result.body);
+  });
+
+  // Authorized Private File Download, Versioned Replace & Recall API (§13)
+  app.all('/api/files', async (req, res) => {
+    const result = await handleFilesRequest({
+      httpMethod: req.method.toUpperCase(),
+      headers: req.headers as Record<string, string | string[] | undefined>,
+      body: req.method === 'GET' ? null : JSON.stringify(req.body ?? {}),
+      query: req.query as Record<string, string | string[] | undefined>,
+    });
+
+    if (result.headers) {
+      for (const [k, v] of Object.entries(result.headers)) {
+        res.setHeader(k, v);
+      }
+    }
+    if (result.binaryBody) {
+      return res.status(result.statusCode).send(result.binaryBody);
+    }
+    return res.status(result.statusCode).send(result.body);
+  });
+
+  // Account & Business Verification APIs (/api/verification/create, /register, /activate, /status, /revoke, & /api/verification)
+  const mountVerificationRoute = (
+    routePath: string,
+    allowedMethods: string[] | null,
+    actionHint?: 'create' | 'register' | 'activate' | 'status' | 'revoke' | 'approve'
+  ) => {
+    app.all(routePath, async (req, res) => {
+      const method = req.method.toUpperCase();
+      if (allowedMethods && method !== 'OPTIONS' && !allowedMethods.includes(method)) {
+        return res.status(405).json({ error: 'METHOD_NOT_ALLOWED' });
+      }
+      const result = await handleVerificationRequest({
+        httpMethod: method,
+        headers: req.headers as Record<string, string | string[] | undefined>,
+        body: method === 'GET' ? null : JSON.stringify(req.body ?? {}),
+        query: req.query as Record<string, string | string[] | undefined>,
+        actionHint,
+        endpoint: req.path || routePath,
+      });
+      for (const [k, v] of Object.entries(result.headers)) {
+        res.setHeader(k, v);
+      }
+      return res.status(result.statusCode).send(result.body);
+    });
+  };
+
+  mountVerificationRoute('/api/verification/create', ['POST'], 'create');
+  mountVerificationRoute('/api/verification/register', ['POST'], 'register');
+  mountVerificationRoute('/api/verification/activate', ['POST'], 'activate');
+  mountVerificationRoute('/api/verification/status', ['GET'], 'status');
+  mountVerificationRoute('/api/verification/revoke', ['POST'], 'revoke');
+  mountVerificationRoute('/api/verification', null);
+
+  // Group Chat & Community RBAC API
+  app.all('/api/groups', async (req, res) => {
+    const result = await handleGroupsRequest({
+      httpMethod: req.method.toUpperCase(),
+      headers: req.headers as Record<string, string | string[] | undefined>,
+      body: req.method === 'GET' ? null : JSON.stringify(req.body ?? {}),
+      query: req.query as Record<string, string | string[] | undefined>,
+    });
+
+    for (const [k, v] of Object.entries(result.headers)) {
+      res.setHeader(k, v);
+    }
+    return res.status(result.statusCode).send(result.body);
+  });
+
+  // Live Production version & build metadata API
+  app.all('/api/version', async (req, res) => {
+    const result = await handleVersionRequest({
+      httpMethod: req.method.toUpperCase(),
+    });
+    for (const [k, v] of Object.entries(result.headers)) {
+      res.setHeader(k, v);
+    }
+    return res.status(result.statusCode).send(result.body);
+  });
+
+  // Real client IP & geographic location lookup API for TamiOS
+  app.all('/api/ip-location', async (req, res) => {
+    const result = await handleIpLocationRequest({
+      httpMethod: req.method.toUpperCase(),
+      headers: req.headers as Record<string, string | string[] | undefined>,
+      clientIp: req.ip || req.socket?.remoteAddress || null,
+    });
+    for (const [k, v] of Object.entries(result.headers)) {
+      res.setHeader(k, v);
+    }
+    return res.status(result.statusCode).send(result.body);
+  });
+
+  // Backend disappearing message & attachment cleanup endpoint (HTTP trigger)
+  app.all(['/api/cleanup-expired', '/api/cleanup'], async (req, res) => {
+    const result = await handleCleanupExpiredRequest(
+      {
+        httpMethod: req.method.toUpperCase(),
+        headers: req.headers as Record<string, string | string[] | undefined>,
+        body: req.method === 'POST' ? JSON.stringify(req.body ?? {}) : null,
+      },
+      'http_trigger'
+    );
+
+    if (result.headers) {
+      for (const [k, v] of Object.entries(result.headers)) {
+        res.setHeader(k, v);
+      }
+    }
+    return res.status(result.statusCode).send(result.body);
+  });
+
+  // Vercel Cron compatible cleanup endpoint (supports GET & POST with Bearer CRON_SECRET)
+  app.all('/api/cron/cleanup-expired', async (req, res) => {
+    const result = await handleCleanupExpiredRequest(
+      {
+        httpMethod: req.method.toUpperCase(),
+        headers: req.headers as Record<string, string | string[] | undefined>,
+        body: req.method === 'POST' ? JSON.stringify(req.body ?? {}) : null,
+      },
+      'vercel_cron'
+    );
+
+    if (result.headers) {
+      for (const [k, v] of Object.entries(result.headers)) {
+        res.setHeader(k, v);
+      }
+    }
+    return res.status(result.statusCode).send(result.body);
+  });
+
+  const distDir = path.resolve(__dirname, 'dist');
+  const distIndex = path.join(distDir, 'index.html');
+  const isDevRuntime =
+    process.env.NODE_ENV !== 'production' && process.argv[1]?.endsWith('.ts');
+
+  if (!isDevRuntime && fs.existsSync(distIndex)) {
+    app.use(
+      express.static(distDir, {
+        index: 'index.html',
+        maxAge: '1h',
+      })
+    );
+    app.get('*', (_req, res) => {
+      res.sendFile(distIndex);
+    });
+  } else {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: {
+        middlewareMode: true,
+        hmr: false,
+      },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  }
+
+  const port = Number(process.env.PORT || 3000);
+  app.listen(port, '0.0.0.0', () => {
+    console.info(`[Tami Chat Server] Running on http://0.0.0.0:${port}`);
+  });
+}
+
+startServer().catch((err) => {
+  console.error('[Tami Chat Server] Fatal startup error:', err);
+  process.exit(1);
+});

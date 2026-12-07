@@ -1,0 +1,142 @@
+import {
+  createJsonResponse,
+  createRequestId,
+  firestoreGetDoc,
+  logServerError,
+  requireAuthenticatedCaller,
+  resolveFirestoreBearerToken,
+  TokenAuthError,
+} from './firebaseServer.js';
+import type { ServerFunctionRequest, ServerFunctionResponse } from './livekitToken.js';
+
+const SAFE_UID_RE = /^[a-zA-Z0-9_-]{1,128}$/;
+const PRESENCE_STALE_MS = 65_000;
+
+export type ServerCallAvailability = 'online' | 'busy' | 'unavailable';
+
+function parseBody(raw: unknown): Record<string, unknown> {
+  if (!raw) return {};
+  if (typeof raw === 'string') {
+    return JSON.parse(raw || '{}') as Record<string, unknown>;
+  }
+  if (typeof raw === 'object') {
+    return raw as Record<string, unknown>;
+  }
+  return {};
+}
+
+/**
+ * Authoritative server-side availability lookup for 1-1 calls.
+ * Checks caller authentication, mutual blocks, and fresh presence heartbeat (`presence/{calleeId}`).
+ * Never infers `unavailable` merely because a recipient has not answered yet.
+ */
+export async function handleCallAvailabilityRequest(
+  event: ServerFunctionRequest & { bodyObj?: unknown }
+): Promise<ServerFunctionResponse> {
+  if (event.httpMethod === 'OPTIONS') {
+    return {
+      statusCode: 204,
+      headers: {
+        'Access-Control-Allow-Methods': 'POST, OPTIONS',
+        'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+      },
+      body: '',
+    };
+  }
+
+  if (event.httpMethod !== 'POST') {
+    return createJsonResponse(405, { error: 'METHOD_NOT_ALLOWED' });
+  }
+
+  const requestId = createRequestId();
+
+  try {
+    const { user: caller, idToken } = await requireAuthenticatedCaller(event.headers);
+    const dbToken = await resolveFirestoreBearerToken(idToken);
+
+    let parsedBody: Record<string, unknown>;
+    try {
+      parsedBody =
+        event.bodyObj && typeof event.bodyObj === 'object'
+          ? (event.bodyObj as Record<string, unknown>)
+          : parseBody(event.body);
+    } catch {
+      return createJsonResponse(400, { error: 'INVALID_REQUEST_BODY', requestId });
+    }
+
+    const calleeId = typeof parsedBody.calleeId === 'string' ? parsedBody.calleeId.trim() : '';
+    if (!calleeId || !SAFE_UID_RE.test(calleeId)) {
+      return createJsonResponse(400, { error: 'INVALID_CALLEE_ID', requestId });
+    }
+    if (calleeId === caller.uid) {
+      return createJsonResponse(400, { error: 'SELF_CALL_NOT_ALLOWED', requestId });
+    }
+
+    // Check mutual block first so blocked calls are immediately refused/unavailable
+    const [blockedByCallee, callerBlockedCallee] = await Promise.all([
+      firestoreGetDoc(`blocks/${encodeURIComponent(`${calleeId}_${caller.uid}`)}`, dbToken).catch(
+        () => ({ exists: false, data: null })
+      ),
+      firestoreGetDoc(`blocks/${encodeURIComponent(`${caller.uid}_${calleeId}`)}`, dbToken).catch(
+        () => ({ exists: false, data: null })
+      ),
+    ]);
+
+    if (blockedByCallee.exists || callerBlockedCallee.exists) {
+      return createJsonResponse(200, {
+        ok: true,
+        availability: 'unavailable' as ServerCallAvailability,
+        reason: 'blocked',
+        isOnline: false,
+        inCall: false,
+        checkedAtMs: Date.now(),
+        source: 'server_presence',
+      });
+    }
+
+    const presenceSnap = await firestoreGetDoc(
+      `presence/${encodeURIComponent(calleeId)}`,
+      dbToken
+    );
+
+    if (!presenceSnap.exists || !presenceSnap.data) {
+      return createJsonResponse(200, {
+        ok: true,
+        availability: 'unavailable' as ServerCallAvailability,
+        reason: 'presence_missing',
+        isOnline: false,
+        inCall: false,
+        checkedAtMs: Date.now(),
+        source: 'server_presence',
+      });
+    }
+
+    const data = presenceSnap.data as Record<string, unknown>;
+    const lastSeen = typeof data.lastSeen === 'number' ? data.lastSeen : null;
+    const isFresh = lastSeen !== null && Date.now() - lastSeen < PRESENCE_STALE_MS;
+    const isOnline = Boolean(data.isOnline) && isFresh;
+    const inCall = isOnline ? Boolean(data.inCall) : false;
+
+    const availability: ServerCallAvailability = !isOnline
+      ? 'unavailable'
+      : inCall
+        ? 'busy'
+        : 'online';
+
+    return createJsonResponse(200, {
+      ok: true,
+      availability,
+      reason: !isOnline ? 'offline_or_stale' : inCall ? 'in_call' : 'reachable',
+      isOnline,
+      inCall,
+      checkedAtMs: Date.now(),
+      source: 'server_presence',
+    });
+  } catch (err: unknown) {
+    if (err instanceof TokenAuthError) {
+      return createJsonResponse(err.status, { error: err.message, requestId });
+    }
+    logServerError('call_availability_failed', err, { requestId });
+    return createJsonResponse(500, { error: 'SERVER_ERROR', requestId });
+  }
+}
