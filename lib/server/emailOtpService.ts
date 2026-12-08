@@ -287,6 +287,19 @@ export function buildAccountOtpEmailContent(msg: EmailDeliveryMessage): {
   return { subject, text, html };
 }
 
+function normalizeFromAddress(rawFrom: string | undefined, fallbackUser?: string): string {
+  const fallback = fallbackUser?.trim() || 'Tami Chat Security <no-reply@tamichat.app>';
+  let value = (rawFrom || '').trim();
+  if (!value) return fallback;
+  if (
+    (value.startsWith('"') && value.endsWith('"')) ||
+    (value.startsWith("'") && value.endsWith("'"))
+  ) {
+    value = value.slice(1, -1).trim();
+  }
+  return value || fallback;
+}
+
 export function createProductionEmailTransport(): EmailTransportAdapter {
   return {
     async sendOtpEmail(msg: EmailDeliveryMessage) {
@@ -295,10 +308,7 @@ export function createProductionEmailTransport(): EmailTransportAdapter {
 
       // 1. Resend API (preferred if configured)
       const resendKey = process.env.RESEND_API_KEY?.trim();
-      const configuredFrom =
-        process.env.SMTP_FROM?.trim() ||
-        process.env.SMTP_USER?.trim() ||
-        'Tami Chat Security <no-reply@tamichat.app>';
+      const configuredFrom = normalizeFromAddress(process.env.SMTP_FROM, process.env.SMTP_USER);
 
       if (resendKey) {
         try {
@@ -371,7 +381,7 @@ export function createProductionEmailTransport(): EmailTransportAdapter {
             socketTimeout: 12_000,
           });
           const info = await transporter.sendMail({
-            from: process.env.SMTP_FROM?.trim() || smtpUser,
+            from: normalizeFromAddress(process.env.SMTP_FROM, smtpUser),
             to: msg.to,
             subject,
             text,
