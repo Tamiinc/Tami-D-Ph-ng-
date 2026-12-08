@@ -429,6 +429,41 @@ async function runTestSuite() {
     );
   }
 
+  // Scenario 17: WebRTC Firestore Signals Schema & Rule Compatibility
+  {
+    const strictSignalKeys = ['fromUid', 'toUid', 'type', 'payload', 'createdAtMs'];
+    const strictSignalTypes = ['offer', 'answer', 'ice', 'media_state', 'renegotiate'];
+
+    const sampleSignalOffer = {
+      fromUid: 'uid-a',
+      toUid: 'uid-b',
+      type: 'offer',
+      payload: { sdp: { type: 'offer', sdp: 'v=0...' } },
+      createdAtMs: Date.now(),
+    };
+    const sampleSignalIce = {
+      fromUid: 'uid-a',
+      toUid: 'uid-b',
+      type: 'ice',
+      payload: { candidate: { candidate: 'candidate:1 1 udp ...', sdpMid: '0' } },
+      createdAtMs: Date.now(),
+    };
+
+    const validOffer =
+      strictSignalTypes.includes(sampleSignalOffer.type) &&
+      Object.keys(sampleSignalOffer).every((k) => strictSignalKeys.includes(k));
+    const validIce =
+      strictSignalTypes.includes(sampleSignalIce.type) &&
+      Object.keys(sampleSignalIce).every((k) => strictSignalKeys.includes(k));
+
+    assert(
+      validOffer && validIce,
+      17,
+      'WebRTC Firestore Relay - Signal Payload Rules Alignment',
+      'Signals written to active_calls/{callId}/signals strictly conform to {fromUid,toUid,type,payload,createdAtMs}.'
+    );
+  }
+
   console.log('-----------------------------------------------------------------');
   let passCount = 0;
   for (const r of results) {

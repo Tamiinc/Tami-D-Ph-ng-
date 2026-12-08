@@ -216,6 +216,7 @@ export function CallModal({ call, onClose, diagnosticOverride }: CallModalProps)
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
   const localPreviewStreamRef = useRef<MediaStream | null>(null);
   const remoteVideoRef = useRef<HTMLVideoElement | null>(null);
+  const remoteMediaStreamRef = useRef<MediaStream | null>(null);
   const remoteAudioContainerRef = useRef<HTMLDivElement | null>(null);
   const connectedStartedRef = useRef<number | null>(null);
   const ringStartedAtRef = useRef<number>(
@@ -366,14 +367,31 @@ export function CallModal({ call, onClose, diagnosticOverride }: CallModalProps)
       setCameraError(null);
 
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: {
-            facingMode: { ideal: mode },
-            width: { ideal: 1280 },
-            height: { ideal: 720 },
-          },
-          audio: false,
-        });
+        let stream: MediaStream;
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: {
+              facingMode: { ideal: mode },
+              width: { ideal: 1280 },
+              height: { ideal: 720 },
+            },
+            audio: false,
+          });
+        } catch (primaryErr: any) {
+          const primaryName = String(primaryErr?.name || '');
+          if (
+            primaryName === 'OverconstrainedError' ||
+            primaryName === 'ConstraintNotSatisfiedError' ||
+            primaryName === 'AbortError'
+          ) {
+            stream = await navigator.mediaDevices.getUserMedia({
+              video: true,
+              audio: false,
+            });
+          } else {
+            throw primaryErr;
+          }
+        }
 
         if (isTerminatedOrUnmountedRef.current || camOffRef.current) {
           stream.getTracks().forEach((t) => t.stop());
@@ -398,11 +416,11 @@ export function CallModal({ call, onClose, diagnosticOverride }: CallModalProps)
           );
         } else if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
           setCameraPermissionState('unavailable');
-          setCameraError('Không tìm thấy camera trên thiết bị này.');
+          setCameraError('Không tìm thấy thiết bị camera trên máy này.');
         } else {
           setCameraPermissionState('unavailable');
           setCameraError(
-            'Không thể khởi động camera. Thiết bị có thể đang được dùng bởi ứng dụng khác.'
+            'Không thể khởi động camera. Thiết bị có thể đang được dùng bởi ứng dụng hoặc tab khác.'
           );
         }
         setCamOff(true);
@@ -822,7 +840,8 @@ export function CallModal({ call, onClose, diagnosticOverride }: CallModalProps)
       Boolean(call.isGroup && callState.signalingMode !== 'webrtc');
 
     if (!useLiveKitSfu) {
-      // Native 1-1 WebRTC + Socket.IO + coturn TURN Engine
+      // Native 1-1 WebRTC + Socket.IO + Firestore + coturn TURN Engine
+      const hadPreview = Boolean(localPreviewStreamRef.current);
       stopLocalPreviewStream();
       const rtc = new WebRtcCallSession({
         callId: callState.id,
@@ -845,6 +864,7 @@ export function CallModal({ call, onClose, diagnosticOverride }: CallModalProps)
           },
           onRemoteStream: (stream) => {
             if (isTerminatedOrUnmountedRef.current) return;
+            remoteMediaStreamRef.current = stream;
             if (remoteVideoRef.current) {
               remoteVideoRef.current.srcObject = stream;
               void remoteVideoRef.current.play().catch(() => {});
@@ -853,6 +873,7 @@ export function CallModal({ call, onClose, diagnosticOverride }: CallModalProps)
               clearRemoteAudioElements();
               const audioEl = document.createElement('audio');
               audioEl.autoplay = true;
+              audioEl.setAttribute('playsinline', '');
               audioEl.muted = false;
               audioEl.volume = speakerOnRef.current ? 1.0 : 0.4;
               audioEl.srcObject = stream;
@@ -863,11 +884,18 @@ export function CallModal({ call, onClose, diagnosticOverride }: CallModalProps)
               void syncAudioRouting(speakerOnRef.current);
             }
             setWebrtcRemoteHasVideo(
-              stream.getVideoTracks().some((t) => t.readyState === 'live' && !t.muted && t.enabled)
+              stream.getVideoTracks().some((t) => t.readyState === 'live' && t.enabled)
             );
           },
           onRemoteTrackMuteChange: (hasLiveVideo) => {
             setWebrtcRemoteHasVideo(hasLiveVideo);
+          },
+          onPeerMediaState: (peerMedia) => {
+            if (!peerMedia.camOff && remoteMediaStreamRef.current?.getVideoTracks().some((t) => t.readyState === 'live')) {
+              setWebrtcRemoteHasVideo(true);
+            } else if (peerMedia.camOff) {
+              setWebrtcRemoteHasVideo(false);
+            }
           },
           onIceConnectionStateChange: (iceState) => {
             if (isTerminatedOrUnmountedRef.current) return;
@@ -928,10 +956,17 @@ export function CallModal({ call, onClose, diagnosticOverride }: CallModalProps)
         },
       });
       webrtcRef.current = rtc;
-      void rtc.start({
-        initialVideo: Boolean(call.isVideo && !camOffRef.current),
-        initialMicMuted: micMutedRef.current,
-      });
+      const startWebRtc = async () => {
+        if (hadPreview) {
+          await new Promise((r) => window.setTimeout(r, 90));
+        }
+        if (isTerminatedOrUnmountedRef.current || webrtcRef.current !== rtc) return;
+        await rtc.start({
+          initialVideo: Boolean(call.isVideo && !camOffRef.current),
+          initialMicMuted: micMutedRef.current,
+        });
+      };
+      void startWebRtc();
       return;
     }
 
@@ -1139,6 +1174,19 @@ export function CallModal({ call, onClose, diagnosticOverride }: CallModalProps)
     }
   }, [camOff, status, pipCorner, isMinimized, remoteParticipants.length, webrtcRemoteHasVideo]);
 
+  // Keep remote <video> attached whenever video stage mounts or peer turns on camera mid-call
+  useEffect(() => {
+    const el = remoteVideoRef.current;
+    if (!el) return;
+    if (webrtcRef.current) {
+      const s = remoteMediaStreamRef.current || webrtcRef.current.getRemoteStream();
+      if (s && s.getTracks().length > 0 && el.srcObject !== s) {
+        el.srcObject = s;
+        void el.play().catch(() => {});
+      }
+    }
+  }, [camOff, status, isMinimized, webrtcRemoteHasVideo]);
+
   const persistHistoryOnce = (finalStatus: CallStatus, eventStatusOverride?: string) => {
     if (diagnosticOverride?.skipSideEffects) return;
     if (!isCaller || historyRecordedRef.current || finalStatus === 'busy') return;
@@ -1263,7 +1311,23 @@ export function CallModal({ call, onClose, diagnosticOverride }: CallModalProps)
     onClose();
   };
 
+  const unlockAllCallMedia = useCallback(() => {
+    void callAudioManager.unlockPlayback();
+    setAutoplayBlocked(false);
+    if (remoteAudioContainerRef.current) {
+      const audioEls = Array.from(remoteAudioContainerRef.current.querySelectorAll('audio'));
+      audioEls.forEach((el) => {
+        el.muted = false;
+        void el.play().catch(() => {});
+      });
+    }
+    if (remoteVideoRef.current && remoteVideoRef.current.srcObject) {
+      void remoteVideoRef.current.play().catch(() => {});
+    }
+  }, []);
+
   const toggleMic = async () => {
+    unlockAllCallMedia();
     const nextMuted = !micMuted;
     if (webrtcRef.current) {
       const ok = await webrtcRef.current.setMicrophoneEnabled(!nextMuted);
@@ -1288,12 +1352,14 @@ export function CallModal({ call, onClose, diagnosticOverride }: CallModalProps)
   };
 
   const toggleSpeakerMode = async () => {
+    unlockAllCallMedia();
     const nextSpeaker = !speakerOn;
     setSpeakerOn(nextSpeaker);
     await syncAudioRouting(nextSpeaker, undefined, true);
   };
 
   const handleSelectAudioOutput = async (deviceId: string) => {
+    unlockAllCallMedia();
     setSelectedAudioOutputId(deviceId);
     setAudioMenuOpen(false);
     const matchingDev = audioCapability.devices.find((d) => (d.deviceId || 'default') === deviceId);
@@ -1309,7 +1375,34 @@ export function CallModal({ call, onClose, diagnosticOverride }: CallModalProps)
     }
   };
 
+  const resolveCameraErrorMessage = (camErr: any): { msg: string; perm: CameraPermissionState } => {
+    const name = String(camErr?.name || '');
+    if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
+      return {
+        msg: 'Bạn chưa cấp quyền Camera. Hãy cho phép quyền trong trình duyệt.',
+        perm: 'denied',
+      };
+    }
+    if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+      return {
+        msg: 'Không tìm thấy camera trên thiết bị này.',
+        perm: 'unavailable',
+      };
+    }
+    if (name === 'NotReadableError' || name === 'TrackStartError') {
+      return {
+        msg: 'Camera đang được sử dụng bởi ứng dụng hoặc tab khác.',
+        perm: 'unavailable',
+      };
+    }
+    return {
+      msg: 'Không thể bật camera. Kiểm tra thiết bị hoặc quyền truy cập.',
+      perm: 'unavailable',
+    };
+  };
+
   const toggleCam = async () => {
+    unlockAllCallMedia();
     const nextOff = !camOff;
     if (webrtcRef.current) {
       if (nextOff) {
@@ -1319,6 +1412,7 @@ export function CallModal({ call, onClose, diagnosticOverride }: CallModalProps)
         if (localVideoRef.current) localVideoRef.current.srcObject = null;
         return;
       }
+      stopLocalPreviewStream();
       setCamOff(false);
       try {
         const ok = await webrtcRef.current.setCameraEnabled(true);
@@ -1327,17 +1421,13 @@ export function CallModal({ call, onClose, diagnosticOverride }: CallModalProps)
           setCameraError(null);
         } else {
           setCamOff(true);
-          setCameraPermissionState('denied');
-          setCameraError('Không thể bật camera. Kiểm tra quyền truy cập thiết bị.');
+          setCameraPermissionState('unavailable');
+          setCameraError('Không tìm thấy hoặc không thể khởi tạo camera.');
         }
       } catch (camErr: any) {
         setCamOff(true);
-        const name = String(camErr?.name || '');
-        const msg =
-          name === 'NotAllowedError'
-            ? 'Bạn chưa cấp quyền Camera. Hãy cho phép quyền trong trình duyệt.'
-            : 'Không thể bật camera. Kiểm tra quyền truy cập thiết bị.';
-        setCameraPermissionState(name === 'NotAllowedError' ? 'denied' : 'unavailable');
+        const { msg, perm } = resolveCameraErrorMessage(camErr);
+        setCameraPermissionState(perm);
         setCameraError(msg);
         pushToast(msg, 'warning');
       }
@@ -1383,27 +1473,32 @@ export function CallModal({ call, onClose, diagnosticOverride }: CallModalProps)
       setCameraError(null);
     } catch (camErr: any) {
       setCamOff(true);
-      const name = String(camErr?.name || '');
-      const msg =
-        name === 'NotAllowedError'
-          ? 'Bạn chưa cấp quyền Camera. Hãy cho phép quyền trong trình duyệt.'
-          : 'Không thể bật camera. Kiểm tra quyền truy cập thiết bị.';
-      setCameraPermissionState(name === 'NotAllowedError' ? 'denied' : 'unavailable');
+      const { msg, perm } = resolveCameraErrorMessage(camErr);
+      setCameraPermissionState(perm);
       setCameraError(msg);
       pushToast(msg, 'warning');
     }
   };
 
   const handleRetryCameraPermission = async () => {
+    unlockAllCallMedia();
     setCamOff(false);
     if (webrtcRef.current) {
       try {
+        stopLocalPreviewStream();
         const ok = await webrtcRef.current.setCameraEnabled(true);
-        setCameraPermissionState(ok ? 'granted' : 'denied');
-        if (ok) setCameraError(null);
-      } catch {
+        setCameraPermissionState(ok ? 'granted' : 'unavailable');
+        if (ok) {
+          setCameraError(null);
+        } else {
+          setCamOff(true);
+          setCameraError('Không tìm thấy hoặc không thể khởi tạo camera.');
+        }
+      } catch (camErr: any) {
         setCamOff(true);
-        setCameraPermissionState('denied');
+        const { msg, perm } = resolveCameraErrorMessage(camErr);
+        setCameraPermissionState(perm);
+        setCameraError(msg);
       }
       return;
     }
@@ -1420,9 +1515,11 @@ export function CallModal({ call, onClose, diagnosticOverride }: CallModalProps)
       }
       setCameraPermissionState('granted');
       setCameraError(null);
-    } catch {
+    } catch (camErr: any) {
       setCamOff(true);
-      setCameraPermissionState('denied');
+      const { msg, perm } = resolveCameraErrorMessage(camErr);
+      setCameraPermissionState(perm);
+      setCameraError(msg);
     }
   };
 
@@ -1618,69 +1715,66 @@ export function CallModal({ call, onClose, diagnosticOverride }: CallModalProps)
     ? dict.calls.speakerBtn
     : dict.calls.earpieceBtn || 'Loa thoại';
 
-  if (isMinimized) {
-    return (
-      <div
-        ref={modalRootRef}
-        className="fixed bottom-24 right-4 z-[100] max-w-sm rounded-3xl tami-call-glass-popover p-3 flex items-center gap-3 shadow-2xl border border-white/25"
-      >
-        <div ref={remoteAudioContainerRef} className="hidden" />
-        <div className="relative shrink-0">
-          <Avatar src={peerAvatar} name={peerName} size="md" />
-        </div>
-        <div className="flex-1 min-w-0">
-          <p className="text-xs font-bold text-white truncate">{peerName}</p>
-          <p className="text-[11px] font-semibold text-amber-300 tabular-nums truncate">
-            {status === 'connected' || status === 'reconnecting'
-              ? formatDuration(durationSec)
-              : statusText}
-          </p>
-        </div>
-        <div className="flex items-center gap-2 shrink-0">
-          <CallPressButton
-            type="button"
-            onClick={toggleMic}
-            aria-label={micMuted ? 'Bật micro' : 'Tắt micro'}
-            className={`w-12 h-12 rounded-full flex items-center justify-center ${
-              micMuted ? 'bg-[#FF1600] text-white shadow-md' : 'bg-white/20 text-white hover:bg-white/30'
-            }`}
-          >
-            {micMuted ? <MicOff className="w-5 h-5" /> : <Mic className="w-5 h-5" />}
-          </CallPressButton>
-          <CallPressButton
-            type="button"
-            onClick={() => setIsMinimized(false)}
-            aria-label="Mở rộng cuộc gọi"
-            title="Mở rộng cuộc gọi"
-            className="w-12 h-12 rounded-full bg-white/20 text-white hover:bg-white/30 flex items-center justify-center"
-          >
-            <Maximize2 className="w-5 h-5" />
-          </CallPressButton>
-          <CallPressButton
-            type="button"
-            variant="end"
-            onClick={handleEndCall}
-            aria-label={dict.calls.endBtn}
-            title={dict.calls.endBtn}
-            className="w-12 h-12 rounded-full bg-[#FF1600] hover:bg-[#DC2626] text-white flex items-center justify-center"
-          >
-            <EndCallHandsetIcon className="w-6 h-6" />
-          </CallPressButton>
-        </div>
-      </div>
-    );
-  }
-
   return (
-    <div
-      ref={modalRootRef}
-      className="fixed inset-0 z-[100] bg-black/85 backdrop-blur-xl flex items-center justify-center p-0 sm:p-5"
-    >
-      {/* Hidden audio container for remote audio tracks */}
-      <div ref={remoteAudioContainerRef} className="hidden" />
+    <>
+      {/* Persistent sr-only audio container across minimized <-> full transitions (never display:none so mobile browsers keep playing audio) */}
+      <div ref={remoteAudioContainerRef} className="sr-only" aria-hidden="true" />
 
-      <div
-        className={`relative w-full overflow-hidden flex flex-col justify-between shadow-2xl tami-call-brand-bg ${
+      {isMinimized ? (
+        <div
+          ref={modalRootRef}
+          className="fixed bottom-24 right-4 z-[100] max-w-sm rounded-3xl tami-call-glass-popover p-3 flex items-center gap-3 shadow-2xl border border-white/25"
+        >
+          <div className="relative shrink-0">
+            <Avatar src={peerAvatar} name={peerName} size="md" />
+          </div>
+          <div className="flex-1 min-w-0">
+            <p className="text-xs font-bold text-white truncate">{peerName}</p>
+            <p className="text-[11px] font-semibold text-amber-300 tabular-nums truncate">
+              {status === 'connected' || status === 'reconnecting'
+                ? formatDuration(durationSec)
+                : statusText}
+            </p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <CallPressButton
+              type="button"
+              onClick={toggleMic}
+              aria-label={micMuted ? 'Bật micro' : 'Tắt micro'}
+              className={`w-12 h-12 rounded-full flex items-center justify-center ${
+                micMuted ? 'bg-[#FF1600] text-white shadow-md' : 'bg-white/20 text-white hover:bg-white/30'
+              }`}
+            >
+              {micMuted ? <MicOff className="w-5 h-5" /> : <Mic className="w-5 h-5" />}
+            </CallPressButton>
+            <CallPressButton
+              type="button"
+              onClick={() => setIsMinimized(false)}
+              aria-label="Mở rộng cuộc gọi"
+              title="Mở rộng cuộc gọi"
+              className="w-12 h-12 rounded-full bg-white/20 text-white hover:bg-white/30 flex items-center justify-center"
+            >
+              <Maximize2 className="w-5 h-5" />
+            </CallPressButton>
+            <CallPressButton
+              type="button"
+              variant="end"
+              onClick={handleEndCall}
+              aria-label={dict.calls.endBtn}
+              title={dict.calls.endBtn}
+              className="w-12 h-12 rounded-full bg-[#FF1600] hover:bg-[#DC2626] text-white flex items-center justify-center"
+            >
+              <EndCallHandsetIcon className="w-6 h-6" />
+            </CallPressButton>
+          </div>
+        </div>
+      ) : (
+        <div
+          ref={modalRootRef}
+          className="fixed inset-0 z-[100] bg-black/85 backdrop-blur-xl flex items-center justify-center p-0 sm:p-5"
+        >
+          <div
+            className={`relative w-full overflow-hidden flex flex-col justify-between shadow-2xl tami-call-brand-bg ${
           isFullscreen
             ? 'h-full max-w-none rounded-none'
             : isVideoMode
@@ -1883,11 +1977,11 @@ export function CallModal({ call, onClose, diagnosticOverride }: CallModalProps)
             <div className="mt-2.5 flex justify-center">
               <CallPressButton
                 type="button"
-                onClick={() => callAudioManager.unlockPlayback()}
+                onClick={unlockAllCallMedia}
                 className="min-h-[48px] px-5 py-2.5 rounded-full bg-white text-[#B91C1C] text-xs font-bold inline-flex items-center gap-2 shadow-lg"
               >
                 <Volume2 className="w-5 h-5" />
-                <span>Nhấn để bật âm thanh chuông</span>
+                <span>{isActiveCall ? 'Chạm để bật tiếng cuộc gọi' : 'Nhấn để bật âm thanh chuông'}</span>
               </CallPressButton>
             </div>
           )}
@@ -2403,5 +2497,7 @@ export function CallModal({ call, onClose, diagnosticOverride }: CallModalProps)
         )}
       </div>
     </div>
+      )}
+    </>
   );
 }

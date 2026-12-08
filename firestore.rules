@@ -1289,10 +1289,10 @@ service cloud.firestore {
                       && isCallMember(get(/databases/$(database)/documents/active_calls/$(callId)).data)
                       && request.resource.data.fromUid == request.auth.uid
                       && request.resource.data.toUid is string
-                      && request.resource.data.type in ['offer', 'answer', 'ice', 'media_state', 'renegotiate']
+                      && request.resource.data.type in ['offer', 'answer', 'ice', 'ice-candidate', 'media_state', 'renegotiate']
                       && request.resource.data.createdAtMs is number
                       && request.resource.data.keys().hasOnly([
-                        'fromUid', 'toUid', 'type', 'payload', 'createdAtMs'
+                        'fromUid', 'toUid', 'type', 'payload', 'sdp', 'candidate', 'createdAtMs', 'createdAt'
                       ]);
 
         allow update: if false;

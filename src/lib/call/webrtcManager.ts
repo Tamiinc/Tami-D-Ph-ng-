@@ -4,7 +4,6 @@ import {
   onSnapshot,
   orderBy,
   query,
-  serverTimestamp,
   type Unsubscribe,
 } from 'firebase/firestore';
 import { auth, db } from '@/src/lib/firebase/config';
@@ -19,6 +18,7 @@ export interface WebRtcSessionCallbacks {
   onLocalStream: (stream: MediaStream) => void;
   onRemoteStream: (stream: MediaStream) => void;
   onRemoteTrackMuteChange?: (hasLiveVideo: boolean) => void;
+  onPeerMediaState?: (state: { micMuted: boolean; camOff: boolean; screenSharing?: boolean }) => void;
   onNetworkMetrics: (result: NetworkEvaluationResult, route: WebRtcRouteKind) => void;
   onError: (message: string, fatal: boolean) => void;
 }
@@ -79,9 +79,13 @@ export class WebRtcCallSession {
   private makingOffer = false;
   private ignoreOffer = false;
   private isSettingRemoteAnswerPending = false;
+  private negotiationQueued = false;
+  private initialMediaReady = false;
+  private bufferedRemoteOffers: RTCSessionDescriptionInit[] = [];
   private destroyed = false;
   private iceRestartCount = 0;
   private iceRestartTimer: number | null = null;
+  private iceCheckStallTimer: number | null = null;
   private statsTimer: number | null = null;
   private prevPacketsLost = 0;
   private prevPacketsReceived = 0;
@@ -128,6 +132,7 @@ export class WebRtcCallSession {
   async start(options: { initialVideo: boolean; initialMicMuted?: boolean }): Promise<void> {
     if (this.destroyed) return;
     this.sessionStartMs = Date.now();
+    this.initialMediaReady = false;
 
     if (typeof window === 'undefined' || typeof RTCPeerConnection === 'undefined') {
       this.callbacks.onError('Trình duyệt trên thiết bị này không hỗ trợ WebRTC.', true);
@@ -148,35 +153,37 @@ export class WebRtcCallSession {
     });
     this.pc = pc;
 
-    // Acquire microphone + optional camera BEFORE sending offer/answer
-    await this.acquireInitialMedia(options);
-    if (this.destroyed) return;
-
-    for (const track of this.localStream.getTracks()) {
-      pc.addTrack(track, this.localStream);
-    }
-
     pc.ontrack = (event) => {
       if (this.destroyed) return;
       const incomingTrack = event.track;
       if (!this.remoteStream.getTracks().some((t) => t.id === incomingTrack.id)) {
         this.remoteStream.addTrack(incomingTrack);
       }
-      incomingTrack.onunmute = () => {
-        this.callbacks.onRemoteStream(this.remoteStream);
+      const notifyRemoteUpdate = () => {
+        if (this.destroyed) return;
+        this.callbacks.onRemoteStream(new MediaStream(this.remoteStream.getTracks()));
         this.callbacks.onRemoteTrackMuteChange?.(this.hasLiveRemoteVideo());
       };
+      incomingTrack.onunmute = notifyRemoteUpdate;
       incomingTrack.onmute = () => {
         this.callbacks.onRemoteTrackMuteChange?.(this.hasLiveRemoteVideo());
       };
       incomingTrack.onended = () => {
         this.callbacks.onRemoteTrackMuteChange?.(this.hasLiveRemoteVideo());
       };
-      this.callbacks.onRemoteStream(this.remoteStream);
-      this.callbacks.onRemoteTrackMuteChange?.(this.hasLiveRemoteVideo());
+      notifyRemoteUpdate();
+    };
+
+    pc.onsignalingstatechange = () => {
+      if (this.destroyed) return;
+      if (pc.signalingState === 'stable' && this.negotiationQueued && !this.makingOffer) {
+        this.negotiationQueued = false;
+        void this.negotiateOffer(false);
+      }
     };
 
     pc.onnegotiationneeded = async () => {
+      if (!this.initialMediaReady) return;
       await this.negotiateOffer(false);
     };
 
@@ -191,9 +198,13 @@ export class WebRtcCallSession {
       const state = pc.iceConnectionState;
       this.callbacks.onIceConnectionStateChange(state);
 
-      if (state === 'disconnected' || state === 'failed') {
+      if (state === 'checking') {
+        this.scheduleIceCheckStallWatch();
+      } else if (state === 'disconnected' || state === 'failed') {
+        this.clearIceCheckStallWatch();
         this.scheduleIceRestart(state === 'failed' ? 600 : 2500);
       } else if (state === 'connected' || state === 'completed') {
+        this.clearIceCheckStallWatch();
         this.clearIceRestartTimer();
         this.iceRestartCount = 0;
       }
@@ -207,17 +218,33 @@ export class WebRtcCallSession {
         this.callbacks.onError(
           this.turnConfigured
             ? 'Kết nối WebRTC bị gián đoạn do mạng hoặc tường lửa không ổn định.'
-            : 'Không thể thiết lập kết nối P2P trực tiếp giữa hai mạng (thiếu máy chủ TURN relay cho mạng NAT khắt khe).',
+            : 'Không thể kết nối trực tiếp giữa hai mạng (thiếu máy chủ TURN relay cho 4G/NAT khắt khe).',
           true
         );
       }
     };
 
+    // Bind signaling listeners BEFORE awaiting getUserMedia so early caller offers/ICE are captured and buffered
     this.bindSignalingListeners();
     this.startStatsPolling();
 
-    // Ensure caller proactively kicks off negotiation if onnegotiationneeded hasn't fired
-    if (!this.polite && !this.makingOffer && pc.signalingState === 'stable') {
+    // Acquire microphone + optional camera BEFORE sending offer/answer
+    await this.acquireInitialMedia(options);
+    if (this.destroyed) return;
+
+    for (const track of this.localStream.getTracks()) {
+      pc.addTrack(track, this.localStream);
+    }
+    this.initialMediaReady = true;
+
+    // Process any buffered offers received while getUserMedia permission prompt was open
+    if (this.bufferedRemoteOffers.length > 0) {
+      const latestOffer = this.bufferedRemoteOffers[this.bufferedRemoteOffers.length - 1];
+      this.bufferedRemoteOffers = [];
+      if (latestOffer) {
+        await this.handleRemoteDescription(latestOffer);
+      }
+    } else if (!this.polite && !this.makingOffer && pc.signalingState === 'stable') {
       await this.negotiateOffer(false);
     }
   }
@@ -225,7 +252,7 @@ export class WebRtcCallSession {
   private hasLiveRemoteVideo(): boolean {
     return this.remoteStream
       .getVideoTracks()
-      .some((t) => t.readyState === 'live' && !t.muted && t.enabled);
+      .some((t) => t.readyState === 'live' && t.enabled);
   }
 
   private async acquireInitialMedia(options: {
@@ -306,8 +333,11 @@ export class WebRtcCallSession {
 
   private async negotiateOffer(iceRestart: boolean): Promise<void> {
     const pc = this.pc;
-    if (!pc || this.destroyed || this.makingOffer) return;
-    if (pc.signalingState !== 'stable') return;
+    if (!pc || this.destroyed) return;
+    if (this.makingOffer || pc.signalingState !== 'stable') {
+      this.negotiationQueued = true;
+      return;
+    }
 
     try {
       this.makingOffer = true;
@@ -340,10 +370,18 @@ export class WebRtcCallSession {
       callSignalingClient.on('webrtc:ice-candidate', (payload) => {
         if (payload.callId !== this.callId || payload.fromUid !== this.peerUid) return;
         void this.handleRemoteIceCandidate(payload.candidate);
+      }),
+      callSignalingClient.on('call:media-state', (payload) => {
+        if (payload.callId !== this.callId || payload.fromUid !== this.peerUid) return;
+        this.callbacks.onPeerMediaState?.({
+          micMuted: Boolean(payload.micMuted),
+          camOff: Boolean(payload.camOff),
+          screenSharing: Boolean(payload.screenSharing),
+        });
       })
     );
 
-    // Resilient Firestore fallback listener (ensures SDP/ICE delivery even if Socket.IO drops or Vercel serverless is used)
+    // Resilient Firestore signaling listener (delivers SDP/ICE/media-state on serverless Vercel AND if Socket.IO drops/races)
     try {
       const q = query(
         collection(db, 'active_calls', this.callId, 'signals'),
@@ -358,20 +396,48 @@ export class WebRtcCallSession {
             this.processedFirestoreSignalIds.add(change.doc.id);
             const data = change.doc.data() as any;
             if (data.fromUid === this.localUid || data.toUid !== this.localUid) continue;
-            if (typeof data.createdAtMs === 'number' && data.createdAtMs < this.sessionStartMs - 15_000) {
+            if (typeof data.createdAtMs === 'number' && data.createdAtMs < this.sessionStartMs - 180_000) {
               continue;
             }
+            const sdp = data.payload?.sdp || data.sdp;
+            const candidate = data.payload?.candidate || data.candidate;
             if (data.type === 'offer' || data.type === 'answer') {
-              if (data.sdp) void this.handleRemoteDescription(data.sdp);
-            } else if (data.type === 'ice-candidate' && data.candidate) {
-              void this.handleRemoteIceCandidate(data.candidate);
+              if (sdp) void this.handleRemoteDescription(sdp);
+            } else if ((data.type === 'ice' || data.type === 'ice-candidate') && candidate) {
+              void this.handleRemoteIceCandidate(candidate);
+            } else if (data.type === 'media_state' && data.payload) {
+              this.callbacks.onPeerMediaState?.({
+                micMuted: Boolean(data.payload.micMuted),
+                camOff: Boolean(data.payload.camOff),
+                screenSharing: Boolean(data.payload.screenSharing),
+              });
             }
           }
         },
-        () => {}
+        (err) => {
+          console.warn('[WebRTC Firestore Signals Listener Warning]:', err?.message || err);
+        }
       );
     } catch {
       // Non-fatal
+    }
+  }
+
+  private async writeFirestoreSignal(
+    type: 'offer' | 'answer' | 'ice' | 'media_state',
+    payload: Record<string, unknown>
+  ) {
+    if (this.destroyed) return;
+    try {
+      await addDoc(collection(db, 'active_calls', this.callId, 'signals'), {
+        fromUid: this.localUid,
+        toUid: this.peerUid,
+        type,
+        payload,
+        createdAtMs: Date.now(),
+      });
+    } catch (err: any) {
+      console.warn('[WebRTC Firestore Signal Write Warning]:', type, err?.code || err?.message || err);
     }
   }
 
@@ -382,28 +448,19 @@ export class WebRtcCallSession {
     if (this.destroyed) return;
     if (type === 'offer' && data.sdp) {
       callSignalingClient.sendOffer(this.callId, this.peerUid, data.sdp, Boolean(data.renegotiate));
+      await this.writeFirestoreSignal('offer', {
+        sdp: { type: data.sdp.type, sdp: data.sdp.sdp },
+      });
     } else if (type === 'answer' && data.sdp) {
       callSignalingClient.sendAnswer(this.callId, this.peerUid, data.sdp);
+      await this.writeFirestoreSignal('answer', {
+        sdp: { type: data.sdp.type, sdp: data.sdp.sdp },
+      });
     } else if (type === 'ice-candidate' && data.candidate) {
       callSignalingClient.sendIceCandidate(this.callId, this.peerUid, data.candidate);
-    }
-
-    // Mirror offer/answer to Firestore subcollection always as fallback for serverless/reconnecting peers;
-    // Mirror ICE candidates to Firestore if Socket.IO is disconnected or initial handshake
-    if (type !== 'ice-candidate' || !callSignalingClient.isConnected()) {
-      try {
-        await addDoc(collection(db, 'active_calls', this.callId, 'signals'), {
-          type,
-          fromUid: this.localUid,
-          toUid: this.peerUid,
-          sdp: data.sdp ? { type: data.sdp.type, sdp: data.sdp.sdp } : null,
-          candidate: data.candidate ? data.candidate : null,
-          createdAtMs: Date.now(),
-          createdAt: serverTimestamp(),
-        });
-      } catch {
-        // Non-fatal
-      }
+      await this.writeFirestoreSignal('ice', {
+        candidate: data.candidate,
+      });
     }
   }
 
@@ -411,9 +468,14 @@ export class WebRtcCallSession {
     const pc = this.pc;
     if (!pc || this.destroyed || !description?.type || !description?.sdp) return;
 
-    const sigKey = `${description.type}:${description.sdp.slice(0, 120)}`;
+    if (!this.initialMediaReady && description.type === 'offer') {
+      this.bufferedRemoteOffers.push(description);
+      return;
+    }
+
+    const sigKey = `${description.type}:${description.sdp.slice(0, 120)}:${description.sdp.length}`;
     if (description.type === 'answer' && pc.signalingState === 'stable') return;
-    if (this.processedSignalKeys.has(sigKey) && description.type === 'answer') return;
+    if (this.processedSignalKeys.has(sigKey)) return;
     this.processedSignalKeys.add(sigKey);
 
     try {
@@ -455,7 +517,7 @@ export class WebRtcCallSession {
   private async handleRemoteIceCandidate(candidate: RTCIceCandidateInit) {
     const pc = this.pc;
     if (!pc || this.destroyed || !candidate) return;
-    const key = `ice:${candidate.candidate || ''}`;
+    const key = `ice:${candidate.candidate || ''}:${candidate.sdpMid || ''}`;
     if (this.processedSignalKeys.has(key)) return;
     this.processedSignalKeys.add(key);
 
@@ -478,6 +540,33 @@ export class WebRtcCallSession {
       window.clearTimeout(this.iceRestartTimer);
       this.iceRestartTimer = null;
     }
+  }
+
+  private clearIceCheckStallWatch() {
+    if (this.iceCheckStallTimer !== null) {
+      window.clearTimeout(this.iceCheckStallTimer);
+      this.iceCheckStallTimer = null;
+    }
+  }
+
+  private scheduleIceCheckStallWatch() {
+    if (this.destroyed || this.iceCheckStallTimer !== null) return;
+    this.iceCheckStallTimer = window.setTimeout(() => {
+      this.iceCheckStallTimer = null;
+      if (this.destroyed || !this.pc) return;
+      if (
+        this.pc.iceConnectionState === 'checking' ||
+        this.pc.iceConnectionState === 'new'
+      ) {
+        if (!this.turnConfigured) {
+          this.callbacks.onError(
+            'Đang chờ kết nối P2P qua mạng khác nhau. Nếu đứng lâu không nghe tiếng, hãy thử dùng chung Wi-Fi hoặc cấu hình TURN server.',
+            false
+          );
+        }
+        this.scheduleIceRestart(200);
+      }
+    }, 10_000);
   }
 
   private scheduleIceRestart(delayMs: number) {
@@ -592,6 +681,11 @@ export class WebRtcCallSession {
     }, 2500);
   }
 
+  private broadcastMediaState(state: { micMuted: boolean; camOff: boolean; screenSharing?: boolean }) {
+    callSignalingClient.sendMediaState(this.callId, state);
+    void this.writeFirestoreSignal('media_state', state);
+  }
+
   async setMicrophoneEnabled(enabled: boolean): Promise<boolean> {
     if (this.destroyed) return false;
     let audioTracks = this.localStream.getAudioTracks();
@@ -604,7 +698,7 @@ export class WebRtcCallSession {
         if (track) {
           this.localStream.addTrack(track);
           this.pc?.addTrack(track, this.localStream);
-          this.callbacks.onLocalStream(this.localStream);
+          this.callbacks.onLocalStream(new MediaStream(this.localStream.getTracks()));
           audioTracks = [track];
         }
       } catch {
@@ -614,7 +708,7 @@ export class WebRtcCallSession {
     audioTracks.forEach((t) => {
       t.enabled = enabled;
     });
-    callSignalingClient.sendMediaState(this.callId, {
+    this.broadcastMediaState({
       micMuted: !enabled,
       camOff: !this.hasLiveLocalVideo(),
       screenSharing: Boolean(this.screenStream),
@@ -642,8 +736,8 @@ export class WebRtcCallSession {
           await sender.replaceTrack(null).catch(() => {});
         }
       }
-      this.callbacks.onLocalStream(this.localStream);
-      callSignalingClient.sendMediaState(this.callId, {
+      this.callbacks.onLocalStream(new MediaStream(this.localStream.getTracks()));
+      this.broadcastMediaState({
         micMuted: !this.localStream.getAudioTracks().some((t) => t.enabled),
         camOff: true,
         screenSharing: Boolean(this.screenStream),
@@ -653,14 +747,31 @@ export class WebRtcCallSession {
 
     if (!navigator.mediaDevices?.getUserMedia) return false;
 
-    const camStream = await navigator.mediaDevices.getUserMedia({
-      video: {
-        facingMode: { ideal: this.currentFacingMode },
-        width: { ideal: 1280 },
-        height: { ideal: 720 },
-      },
-      audio: false,
-    });
+    let camStream: MediaStream;
+    try {
+      camStream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: { ideal: this.currentFacingMode },
+          width: { ideal: 1280 },
+          height: { ideal: 720 },
+        },
+        audio: false,
+      });
+    } catch (primaryErr: any) {
+      const errName = String(primaryErr?.name || '');
+      if (
+        errName === 'OverconstrainedError' ||
+        errName === 'ConstraintNotSatisfiedError' ||
+        errName === 'AbortError'
+      ) {
+        camStream = await navigator.mediaDevices.getUserMedia({
+          video: true,
+          audio: false,
+        });
+      } else {
+        throw primaryErr;
+      }
+    }
 
     const newTrack = camStream.getVideoTracks()[0];
     if (!newTrack) return false;
@@ -672,17 +783,37 @@ export class WebRtcCallSession {
     }
     this.localStream.addTrack(newTrack);
 
-    const videoSender = pc?.getSenders().find((s) => s.track?.kind === 'video' || !s.track);
+    const videoTransceiver = pc
+      ?.getTransceivers()
+      .find(
+        (tr) =>
+          tr.sender?.track?.kind === 'video' ||
+          tr.receiver?.track?.kind === 'video'
+      );
+    const videoSender =
+      videoTransceiver?.sender ||
+      pc?.getSenders().find((s) => s.track?.kind === 'video');
+
     if (videoSender) {
-      await videoSender.replaceTrack(newTrack).catch(() => {
-        pc?.addTrack(newTrack, this.localStream);
-      });
+      if (videoTransceiver && videoTransceiver.direction !== 'sendrecv') {
+        try {
+          videoTransceiver.direction = 'sendrecv';
+        } catch {
+          // Non-fatal
+        }
+      }
+      await videoSender.replaceTrack(newTrack);
+      // Force renegotiation if the m=video line didn't previously carry send capabilities
+      if (pc && !this.makingOffer && pc.signalingState === 'stable') {
+        void this.negotiateOffer(false);
+      }
     } else if (pc) {
       pc.addTrack(newTrack, this.localStream);
+      void this.negotiateOffer(false);
     }
 
-    this.callbacks.onLocalStream(this.localStream);
-    callSignalingClient.sendMediaState(this.callId, {
+    this.callbacks.onLocalStream(new MediaStream(this.localStream.getTracks()));
+    this.broadcastMediaState({
       micMuted: !this.localStream.getAudioTracks().some((t) => t.enabled),
       camOff: false,
       screenSharing: Boolean(this.screenStream),
@@ -733,6 +864,7 @@ export class WebRtcCallSession {
   cleanup() {
     this.destroyed = true;
     this.clearIceRestartTimer();
+    this.clearIceCheckStallWatch();
     if (this.statsTimer !== null) {
       window.clearInterval(this.statsTimer);
       this.statsTimer = null;
