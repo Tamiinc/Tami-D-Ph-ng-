@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import {
+  assertActiveAccountServer,
   createJsonResponse,
   createRequestId,
   deleteStorageObjectOptional,
@@ -412,6 +413,7 @@ export async function handleFilesRequest(
 
     const { user, idToken } = await requireAuthenticatedCaller(req.headers);
     const bearerToken = await resolveFirestoreBearerToken(idToken);
+    await assertActiveAccountServer(user.uid, bearerToken, user);
 
     if (method === 'GET') {
       const action = String(req.query?.action || 'download').trim();

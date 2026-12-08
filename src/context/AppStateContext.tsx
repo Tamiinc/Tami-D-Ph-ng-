@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { onAuthStateChanged } from 'firebase/auth';
-import { collection, onSnapshot, query, where } from 'firebase/firestore';
+import { onAuthStateChanged, type User as FirebaseUser } from 'firebase/auth';
+import { collection, doc, onSnapshot, query, where } from 'firebase/firestore';
 import { auth, db, testConnection } from '@/src/lib/firebase/config';
 import { deleteStorageObjectByPath } from '@/src/lib/firebase/storageService';
 import { deleteCloudinaryMediaAsset } from '@/src/lib/firebase/mediaService';
@@ -17,6 +17,7 @@ import {
   updateUserProfile as updateFirebaseUserProfile,
   type MutableProfilePatch,
 } from '@/src/lib/firebase/authService';
+import { fetchAccountLifecycleStatus } from '@/src/lib/firebase/accountLifecycleService';
 import {
   subscribeUserConversations,
   subscribeConversationMessages,
@@ -109,6 +110,8 @@ import {
 } from '@/src/data/seedData';
 import { useLanguage } from '@/src/context/LanguageContext';
 import type {
+  AccountLifecycleState,
+  AccountLifecycleStatus,
   CallHistoryItem,
   CallSession,
   ChatConversation,
@@ -179,6 +182,8 @@ interface AppStateContextValue {
   openUserProfile: (uid: string) => void;
   isAuthenticated: boolean;
   isAuthLoading: boolean;
+  accountLifecycleGate: AccountLifecycleState | null;
+  restoreAfterLifecycleGate: () => Promise<void>;
   currentUser: UserProfile;
   loginSession: (email: string) => void;
   registerSession: (payload: { name: string; username: string; email: string }) => void;
@@ -192,7 +197,7 @@ interface AppStateContextValue {
   loginWithGoogle: () => Promise<void>;
   loginWithGithub: () => Promise<void>;
   sendPasswordReset: (email: string) => Promise<void>;
-  logoutSession: () => void;
+  logoutSession: () => Promise<void>;
   verifiedUsersMap: Record<string, UserVerificationSummary>;
   refreshCurrentUserProfile: () => Promise<UserProfile | null>;
   updateProfile: (patch: MutableProfilePatch) => Promise<void>;
@@ -319,6 +324,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   const [viewedProfileId, setViewedProfileId] = useState<string | null>(() => parseHashProfileUid());
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [isAuthLoading, setIsAuthLoading] = useState(true);
+  const [accountLifecycleGate, setAccountLifecycleGate] = useState<AccountLifecycleState | null>(
+    null
+  );
   const [currentUser, setCurrentUser] = useState<UserProfile>(defaultProfile);
   const [posts, setPosts] = useState<PostItem[]>([]);
   const [isLoadingFeed, setIsLoadingFeed] = useState(true);
@@ -414,7 +422,90 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     }
   }, [requestBrowserNotifications]);
 
-  // Initialize Firestore connection check and Firebase Auth listener (non-blocking UI hydration)
+  const evaluateAccountLifecycle = useCallback(
+    async (
+      firebaseUser: FirebaseUser,
+      profile: UserProfile | null
+    ): Promise<{ allowed: boolean; status: AccountLifecycleStatus }> => {
+      let authTimeMs = 0;
+      try {
+        const tokenRes = await firebaseUser.getIdTokenResult();
+        if (tokenRes?.authTime) {
+          const parsed = Date.parse(tokenRes.authTime);
+          if (Number.isFinite(parsed)) authTimeMs = parsed;
+        }
+      } catch {
+        // Non-fatal
+      }
+
+      let serverState: AccountLifecycleState | null = null;
+      try {
+        serverState = await withTimeout(fetchAccountLifecycleStatus(false), 3500, 'accountStatus');
+      } catch {
+        serverState = null;
+      }
+
+      const profileStatus: AccountLifecycleStatus = profile?.account_status || 'active';
+      const effectiveStatus: AccountLifecycleStatus =
+        serverState?.account_status || profileStatus || 'active';
+
+      const revokedAtMs = profile?.sessionRevokedAtMs ?? null;
+      const isRevokedByDoc = Boolean(
+        revokedAtMs && authTimeMs > 0 && authTimeMs < revokedAtMs - 1000
+      );
+      const isSessionRevoked = Boolean(serverState?.sessionRevoked || isRevokedByDoc);
+
+      if (isSessionRevoked) {
+        setAccountLifecycleGate(null);
+        setIsAuthenticated(false);
+        setCurrentUser(defaultProfile);
+        try {
+          await signOutUser();
+        } catch {}
+        return { allowed: false, status: effectiveStatus };
+      }
+
+      if (effectiveStatus !== 'active') {
+        const deadlineMs =
+          profile?.recovery_deadlineMs ??
+          (serverState?.recovery_deadline ? Date.parse(serverState.recovery_deadline) : null);
+        const recoveryEligible =
+          serverState?.recoveryEligible ??
+          Boolean(
+            effectiveStatus === 'deletion_pending' &&
+              deadlineMs &&
+              Number.isFinite(deadlineMs) &&
+              Date.now() <= deadlineMs
+          );
+
+        setIsAuthenticated(false);
+        setAccountLifecycleGate({
+          account_id: firebaseUser.uid,
+          account_status: effectiveStatus,
+          emailVerified: serverState?.emailVerified ?? Boolean(firebaseUser.emailVerified),
+          maskedEmail: serverState?.maskedEmail || firebaseUser.email || null,
+          deactivated_at: serverState?.deactivated_at ?? profile?.deactivated_at ?? null,
+          deletion_requested_at:
+            serverState?.deletion_requested_at ?? profile?.deletion_requested_at ?? null,
+          deletion_scheduled_at:
+            serverState?.deletion_scheduled_at ?? profile?.deletion_scheduled_at ?? null,
+          deletion_completed_at:
+            serverState?.deletion_completed_at ?? profile?.deletion_completed_at ?? null,
+          recovery_deadline: serverState?.recovery_deadline ?? profile?.recovery_deadline ?? null,
+          recoveryEligible,
+          sessionRevoked: false,
+          updated_at: serverState?.updated_at ?? profile?.updated_at ?? null,
+        });
+        return { allowed: false, status: effectiveStatus };
+      }
+
+      setAccountLifecycleGate(null);
+      return { allowed: true, status: 'active' };
+    },
+    []
+  );
+
+  // Initialize Firestore connection check and Firebase Auth listener
   useEffect(() => {
     testConnection();
     let mounted = true;
@@ -423,24 +514,6 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
       const seq = ++authSyncSeq;
       if (firebaseUser) {
-        const fallbackUsername =
-          firebaseUser.email?.split('@')[0]?.toLowerCase() || firebaseUser.uid.slice(0, 8);
-        setCurrentUser((prev) =>
-          prev.id === firebaseUser.uid
-            ? prev
-            : {
-                ...defaultProfile,
-                id: firebaseUser.uid,
-                name: firebaseUser.displayName || fallbackUsername || defaultProfile.name,
-                username: fallbackUsername,
-                email: firebaseUser.email || '',
-                avatarUrl: firebaseUser.photoURL || defaultProfile.avatarUrl,
-                showLastSeen: true,
-              }
-        );
-        setIsAuthenticated(true);
-        setIsAuthLoading(false);
-
         void (async () => {
           try {
             let profile = await withTimeout(
@@ -456,7 +529,18 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
               );
             }
             if (!mounted || seq !== authSyncSeq) return;
+
+            const gateCheck = await evaluateAccountLifecycle(firebaseUser, profile);
+            if (!mounted || seq !== authSyncSeq) return;
+
+            if (!gateCheck.allowed) {
+              setIsAuthLoading(false);
+              return;
+            }
+
             setCurrentUser(profile);
+            setIsAuthenticated(true);
+            setIsAuthLoading(false);
             void ensureDeviceIdentity(firebaseUser.uid);
             loadUserChatSecurityConfig(firebaseUser.uid)
               .then((cfg) => {
@@ -466,6 +550,24 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
           } catch (err: any) {
             if (!mounted || seq !== authSyncSeq) return;
             console.warn('[Firebase Auth state sync warning]:', err);
+            const fallbackUsername =
+              firebaseUser.email?.split('@')[0]?.toLowerCase() || firebaseUser.uid.slice(0, 8);
+            const fallbackProfile: UserProfile = {
+              ...defaultProfile,
+              id: firebaseUser.uid,
+              name: firebaseUser.displayName || fallbackUsername || defaultProfile.name,
+              username: fallbackUsername,
+              email: firebaseUser.email || '',
+              avatarUrl: firebaseUser.photoURL || defaultProfile.avatarUrl,
+              showLastSeen: true,
+            };
+            const gateCheck = await evaluateAccountLifecycle(firebaseUser, fallbackProfile);
+            if (!mounted || seq !== authSyncSeq) return;
+            if (gateCheck.allowed) {
+              setCurrentUser(fallbackProfile);
+              setIsAuthenticated(true);
+            }
+            setIsAuthLoading(false);
             const isPerm =
               err?.code === 'permission-denied' ||
               String(err?.message || '').includes('PERMISSION_DENIED') ||
@@ -480,6 +582,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         })();
       } else {
         setIsAuthenticated(false);
+        setAccountLifecycleGate(null);
         setCurrentUser(defaultProfile);
         setFollowingIds([]);
         setConversations(initialConversations);
@@ -505,7 +608,71 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       window.clearTimeout(authFallbackTimer);
       unsubscribe();
     };
-  }, []);
+  }, [evaluateAccountLifecycle]);
+
+  // Real-time multi-device session revocation & lifecycle listener
+  useEffect(() => {
+    if (!isAuthenticated || !currentUser.id || currentUser.id.startsWith('user-')) return;
+    const activeFbUser = auth.currentUser;
+    if (!activeFbUser || activeFbUser.uid !== currentUser.id) return;
+
+    let cancelled = false;
+    let sessionAuthTimeMs = 0;
+
+    void activeFbUser
+      .getIdTokenResult()
+      .then((res) => {
+        if (!cancelled && res?.authTime) {
+          const parsed = Date.parse(res.authTime);
+          if (Number.isFinite(parsed)) sessionAuthTimeMs = parsed;
+        }
+      })
+      .catch(() => {});
+
+    const unsubDoc = onSnapshot(
+      doc(db, 'users', currentUser.id),
+      (snap) => {
+        if (cancelled || !snap.exists()) return;
+        const data = snap.data();
+        const nextStatus = (data?.account_status as AccountLifecycleStatus) || 'active';
+        const revokedAtMs =
+          typeof data?.sessionRevokedAtMs === 'number' ? data.sessionRevokedAtMs : null;
+        const tokenWasRevoked = Boolean(
+          revokedAtMs && sessionAuthTimeMs > 0 && sessionAuthTimeMs < revokedAtMs - 1000
+        );
+
+        if (nextStatus !== 'active' || tokenWasRevoked) {
+          void (async () => {
+            try {
+              await markUserOffline(currentUser.id, 'nobody');
+            } catch {}
+            try {
+              await signOutUser();
+            } catch {}
+            if (cancelled) return;
+            setActiveCall(null);
+            activeCallRef.current = null;
+            setIsAuthenticated(false);
+            setAccountLifecycleGate(null);
+            setCurrentUser(defaultProfile);
+            setConversations(initialConversations);
+            setActiveMessagesMap({});
+            pushToast(
+              'Phiên đăng nhập đã kết thúc do tài khoản bị vô hiệu hóa hoặc đã đăng xuất khỏi tất cả thiết bị.',
+              'warning'
+            );
+            navigate('login');
+          })();
+        }
+      },
+      () => {}
+    );
+
+    return () => {
+      cancelled = true;
+      unsubDoc();
+    };
+  }, [isAuthenticated, currentUser.id]);
 
   // Install global user-gesture audio unlocker & real-time presence tracking (RTDB + Firestore)
   useEffect(() => {
@@ -1305,9 +1472,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
 
   const loginWithEmail = async (email: string, pass: string) => {
     const user = await signInWithEmail(email, pass);
+    let resolvedProfile: UserProfile;
     try {
-      const profile = await upsertUserProfile(user);
-      setCurrentUser(profile);
+      resolvedProfile = await upsertUserProfile(user);
     } catch (err: any) {
       const isPerm =
         err?.code === 'permission-denied' ||
@@ -1320,7 +1487,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
           'warning'
         );
       }
-      setCurrentUser({
+      resolvedProfile = {
         ...defaultProfile,
         id: user.uid,
         name: user.displayName || user.email?.split('@')[0] || defaultProfile.name,
@@ -1328,8 +1495,15 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         email: user.email || '',
         avatarUrl: user.photoURL || defaultProfile.avatarUrl,
         showLastSeen: true,
-      });
+      };
     }
+
+    const gateCheck = await evaluateAccountLifecycle(user, resolvedProfile);
+    if (!gateCheck.allowed) {
+      return;
+    }
+
+    setCurrentUser(resolvedProfile);
     setIsAuthenticated(true);
     pushToast(dict.auth.loginSuccessToast, 'success');
     navigate('chat');
@@ -1347,6 +1521,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       payload.name,
       payload.username
     );
+    setAccountLifecycleGate(null);
     setCurrentUser(profile);
     setIsAuthenticated(true);
     pushToast(dict.auth.registerSuccessToast, 'success');
@@ -1354,7 +1529,11 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   };
 
   const loginWithGoogle = async () => {
-    const { profile } = await signInWithGoogle();
+    const { user, profile } = await signInWithGoogle();
+    const gateCheck = await evaluateAccountLifecycle(user, profile);
+    if (!gateCheck.allowed) {
+      return;
+    }
     setCurrentUser(profile);
     setIsAuthenticated(true);
     pushToast(dict.auth.loginSuccessToast, 'success');
@@ -1362,10 +1541,30 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
   };
 
   const loginWithGithub = async () => {
-    const { profile } = await signInWithGithub();
+    const { user, profile } = await signInWithGithub();
+    const gateCheck = await evaluateAccountLifecycle(user, profile);
+    if (!gateCheck.allowed) {
+      return;
+    }
     setCurrentUser(profile);
     setIsAuthenticated(true);
     pushToast(dict.auth.loginSuccessToast, 'success');
+    navigate('chat');
+  };
+
+  const restoreAfterLifecycleGate = async () => {
+    const fbUser = auth.currentUser;
+    if (!fbUser) return;
+    try {
+      await fbUser.getIdToken(true);
+    } catch {}
+    const freshProfile = await getUserProfile(fbUser.uid).catch(() => null);
+    if (freshProfile) {
+      setCurrentUser(freshProfile);
+    }
+    setAccountLifecycleGate(null);
+    setIsAuthenticated(true);
+    pushToast('Tài khoản đã được khôi phục và kích hoạt lại thành công.', 'success');
     navigate('chat');
   };
 
@@ -1415,6 +1614,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     setActiveCall(null);
     activeCallRef.current = null;
     setIsAuthenticated(false);
+    setAccountLifecycleGate(null);
     setCurrentUser(defaultProfile);
     setViewedProfileId(null);
     setActiveMessagesMap({});
@@ -2594,6 +2794,8 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         openUserProfile,
         isAuthenticated,
         isAuthLoading,
+        accountLifecycleGate,
+        restoreAfterLifecycleGate,
         currentUser,
         loginSession,
         registerSession,

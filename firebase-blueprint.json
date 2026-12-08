@@ -94,7 +94,24 @@
         "followingCount": {
           "type": "number",
           "description": "Total following count"
-        }
+        },
+        "account_id": {
+          "type": "string",
+          "description": "Authoritative account identifier"
+        },
+        "account_status": {
+          "type": "string",
+          "enum": ["active", "deactivated", "deletion_pending", "deletion_processing", "deleted"],
+          "description": "Server-controlled account lifecycle status"
+        },
+        "deactivated_at": { "type": ["string", "null"], "format": "date-time" },
+        "deletion_requested_at": { "type": ["string", "null"], "format": "date-time" },
+        "deletion_scheduled_at": { "type": ["string", "null"], "format": "date-time" },
+        "deletion_completed_at": { "type": ["string", "null"], "format": "date-time" },
+        "recovery_deadline": { "type": ["string", "null"], "format": "date-time" },
+        "email_verified": { "type": "boolean" },
+        "sessionRevokedAtMs": { "type": ["number", "null"] },
+        "updated_at": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "name", "username"]
     },
@@ -114,9 +131,49 @@
         "businessLegalName": { "type": "string" },
         "allowEmailSearch": { "type": "boolean" },
         "searchableEmail": { "type": "string" },
-        "searchTokens": { "type": "array", "items": { "type": "string" } }
+        "searchTokens": { "type": "array", "items": { "type": "string" } },
+        "account_status": {
+          "type": "string",
+          "enum": ["active", "deactivated", "deletion_pending", "deletion_processing", "deleted"]
+        }
       },
       "required": ["uid", "name", "username"]
+    },
+    "AccountOtp": {
+      "title": "AccountOtp",
+      "description": "Backend-only hashed OTP verification challenge for account deactivation, deletion, reactivation, and recovery",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string" },
+        "purpose": {
+          "type": "string",
+          "enum": ["deactivate", "delete_permanent", "reactivate", "recover_delete"]
+        },
+        "email": { "type": "string", "format": "email" },
+        "otp_hash": { "type": "string" },
+        "otp_salt": { "type": "string" },
+        "attempts": { "type": "number" },
+        "max_attempts": { "type": "number" },
+        "resend_count": { "type": "number" },
+        "used": { "type": "boolean" },
+        "expires_at_ms": { "type": "number" },
+        "created_at_ms": { "type": "number" }
+      },
+      "required": ["uid", "purpose", "email", "otp_hash", "otp_salt", "expires_at_ms"]
+    },
+    "AccountAuditLog": {
+      "title": "AccountAuditLog",
+      "description": "Backend-only immutable audit trail for account deactivation, deletion scheduling, recovery, and permanent purge",
+      "type": "object",
+      "properties": {
+        "account_id": { "type": "string" },
+        "action": { "type": "string" },
+        "previous_status": { "type": "string" },
+        "next_status": { "type": "string" },
+        "created_at": { "type": "string", "format": "date-time" },
+        "created_at_ms": { "type": "number" }
+      },
+      "required": ["account_id", "action", "previous_status", "next_status", "created_at_ms"]
     },
     "ContactAlias": {
       "title": "ContactAlias",
@@ -421,6 +478,14 @@
     "/videos/{videoId}": {
       "schema": { "$ref": "#/entities/ShortVideo" },
       "description": "Short-form vertical videos uploaded to Firebase Storage"
+    },
+    "/account_otps/{otpId}": {
+      "schema": { "$ref": "#/entities/AccountOtp" },
+      "description": "Backend-only hashed OTP verification records (never client accessible)"
+    },
+    "/account_audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AccountAuditLog" },
+      "description": "Backend-only immutable account lifecycle audit logs"
     }
   }
 }

@@ -9,6 +9,11 @@ service cloud.firestore {
       return isAuthenticated() && request.auth.uid == userId;
     }
 
+    function isAccountActive(uid) {
+      return !exists(/databases/$(database)/documents/users/$(uid))
+        || get(/databases/$(database)/documents/users/$(uid)).data.get('account_status', 'active') == 'active';
+    }
+
     function isAdmin() {
       return isAuthenticated()
         && ('email' in request.auth.token)
@@ -42,42 +47,51 @@ service cloud.firestore {
     }
 
     function canReadPostData(data) {
-      return data.get('privacy', '') == 'public'
-        || (isAuthenticated() && (data.get('authorId', '') == request.auth.uid || isBusinessProfileAdmin(data.get('authorId', ''))))
-        || (data.get('privacy', '') == 'followers' && followsAuthor(data.get('authorId', '')));
+      return isAccountActive(data.get('authorId', ''))
+        && (
+          data.get('privacy', '') == 'public'
+          || (isAuthenticated() && (data.get('authorId', '') == request.auth.uid || isBusinessProfileAdmin(data.get('authorId', ''))))
+          || (data.get('privacy', '') == 'followers' && followsAuthor(data.get('authorId', '')))
+        );
     }
 
     function canReadJournalData(data) {
-      return (
-        isAuthenticated() && (
-          data.get('author_id', '') == request.auth.uid
-          || isBusinessProfileAdmin(data.get('author_id', ''))
-        )
-      ) || (
-        data.get('status', 'active') == 'active'
-        && (!('expiresAtMs' in data) || data.expiresAtMs == null || request.time.toMillis() <= data.expiresAtMs)
+      return isAccountActive(data.get('author_id', ''))
         && (
-          data.get('visibility', '') == 'public'
-          || (data.get('visibility', '') == 'followers' && followsAuthor(data.get('author_id', '')))
-          || (data.get('visibility', '') == 'friends' && followsAuthor(data.get('author_id', '')) && authorFollowsViewer(data.get('author_id', '')))
-          || (data.get('visibility', '') == 'custom' && isAuthenticated() && ('allowed_viewer_ids' in data) && data.allowed_viewer_ids is list && request.auth.uid in data.allowed_viewer_ids)
-        )
-      );
+          (
+            isAuthenticated() && (
+              data.get('author_id', '') == request.auth.uid
+              || isBusinessProfileAdmin(data.get('author_id', ''))
+            )
+          ) || (
+            data.get('status', 'active') == 'active'
+            && (!('expiresAtMs' in data) || data.expiresAtMs == null || request.time.toMillis() <= data.expiresAtMs)
+            && (
+              data.get('visibility', '') == 'public'
+              || (data.get('visibility', '') == 'followers' && followsAuthor(data.get('author_id', '')))
+              || (data.get('visibility', '') == 'friends' && followsAuthor(data.get('author_id', '')) && authorFollowsViewer(data.get('author_id', '')))
+              || (data.get('visibility', '') == 'custom' && isAuthenticated() && ('allowed_viewer_ids' in data) && data.allowed_viewer_ids is list && request.auth.uid in data.allowed_viewer_ids)
+            )
+          )
+        );
     }
 
     function canReadEventData(data) {
-      return (
-        isAuthenticated() && (
-          data.get('authorId', '') == request.auth.uid
-          || isBusinessProfileAdmin(data.get('authorId', ''))
-        )
-      ) || (
-        data.get('status', 'active') == 'active'
+      return isAccountActive(data.get('authorId', ''))
         && (
-          data.get('visibility', 'public') == 'public'
-          || (data.get('visibility', '') == 'followers' && followsAuthor(data.get('authorId', '')))
-        )
-      );
+          (
+            isAuthenticated() && (
+              data.get('authorId', '') == request.auth.uid
+              || isBusinessProfileAdmin(data.get('authorId', ''))
+            )
+          ) || (
+            data.get('status', 'active') == 'active'
+            && (
+              data.get('visibility', 'public') == 'public'
+              || (data.get('visibility', '') == 'followers' && followsAuthor(data.get('authorId', '')))
+            )
+          )
+        );
     }
 
     function conversationExists(convId) {
@@ -155,6 +169,16 @@ service cloud.firestore {
                     && (!('links' in request.resource.data) || (request.resource.data.links is list && request.resource.data.links.size() <= 12))
                     && (!('businessAdmins' in request.resource.data) || (request.resource.data.businessAdmins is list && request.resource.data.businessAdmins.size() <= 20))
                     && (!('businessAdminUids' in request.resource.data) || (request.resource.data.businessAdminUids is list && request.resource.data.businessAdminUids.size() <= 20))
+                    && (!('account_status' in request.resource.data) || request.resource.data.account_status == 'active')
+                    && (!('account_id' in request.resource.data) || request.resource.data.account_id == userId)
+                    && !('deactivated_at' in request.resource.data)
+                    && !('deletion_requested_at' in request.resource.data)
+                    && !('deletion_scheduled_at' in request.resource.data)
+                    && !('deletion_scheduled_atMs' in request.resource.data)
+                    && !('deletion_completed_at' in request.resource.data)
+                    && !('recovery_deadline' in request.resource.data)
+                    && !('recovery_deadlineMs' in request.resource.data)
+                    && !('sessionRevokedAtMs' in request.resource.data)
                     && request.resource.data.keys().hasOnly([
                       'uid', 'name', 'displayName', 'username', 'email', 'bio', 'location',
                       'roleLabel', 'accountKind', 'category', 'website', 'publicContact', 'links',
@@ -165,6 +189,7 @@ service cloud.firestore {
                       'showLastSeen', 'presencePrivacy', 'allowEmailSearch', 'searchName', 'searchUsername',
                       'verificationStatus', 'verificationType', 'verifiedAtMs', 'businessLegalName',
                       'verificationTokenJti', 'verificationRequestId',
+                      'account_id', 'account_status', 'email_verified',
                       'publicKeyJwk', 'createdAt', 'updatedAt'
                     ]);
 
@@ -176,6 +201,7 @@ service cloud.firestore {
                       ])
                     ) || (
                       isOwner(userId)
+                      && isAccountActive(userId)
                       && (!('uid' in resource.data) || request.resource.data.uid == resource.data.uid)
                       && (!('uid' in request.resource.data) || request.resource.data.uid == userId)
                       && (!('name' in request.resource.data) || (request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 100))
@@ -203,7 +229,17 @@ service cloud.firestore {
                         'showLastSeen', 'presencePrivacy', 'allowEmailSearch', 'searchName', 'searchUsername',
                         'verificationStatus', 'verificationType', 'verifiedAtMs', 'businessLegalName',
                         'verificationTokenJti', 'verificationRequestId',
+                        'account_id', 'account_status', 'deactivated_at',
+                        'deletion_requested_at', 'deletion_scheduled_at', 'deletion_scheduled_atMs',
+                        'deletion_completed_at', 'recovery_deadline', 'recovery_deadlineMs',
+                        'email_verified', 'sessionRevokedAtMs', 'updated_at', 'updatedAtMs',
                         'publicKeyJwk', 'createdAt', 'updatedAt'
+                      ])
+                      && !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+                        'account_id', 'account_status', 'deactivated_at',
+                        'deletion_requested_at', 'deletion_scheduled_at', 'deletion_scheduled_atMs',
+                        'deletion_completed_at', 'recovery_deadline', 'recovery_deadlineMs',
+                        'email_verified', 'sessionRevokedAtMs', 'updated_at', 'updatedAtMs'
                       ])
                       && (
                         !request.resource.data.diff(resource.data).affectedKeys().hasAny([
@@ -293,9 +329,11 @@ service cloud.firestore {
         );
       }
 
-      allow get, list: if isAuthenticated();
+      allow get: if isAuthenticated() && (resource == null || resource.data.get('account_status', 'active') == 'active');
+      allow list: if isAuthenticated() && resource.data.get('account_status', 'active') == 'active';
 
       allow create: if isOwner(userId)
+                    && isAccountActive(userId)
                     && request.resource.data.uid == userId
                     && request.resource.data.name is string
                     && request.resource.data.name.size() > 0
@@ -304,6 +342,7 @@ service cloud.firestore {
                     && request.resource.data.username.size() > 0
                     && request.resource.data.username.size() <= 50
                     && !('email' in request.resource.data)
+                    && (!('account_status' in request.resource.data) || request.resource.data.account_status == 'active')
                     && (!('roleLabel' in request.resource.data) || request.resource.data.roleLabel == 'Thành viên')
                     && (!('postsCount' in request.resource.data) || request.resource.data.postsCount == 0)
                     && (!('followersCount' in request.resource.data) || request.resource.data.followersCount == 0)
@@ -325,7 +364,7 @@ service cloud.firestore {
                       'showLastSeen', 'presencePrivacy', 'allowEmailSearch', 'searchableEmail',
                       'searchName', 'searchUsername', 'searchTokens',
                       'verificationStatus', 'verificationType', 'verifiedAtMs', 'businessLegalName',
-                      'verificationTokenJti', 'verificationRequestId',
+                      'verificationTokenJti', 'verificationRequestId', 'account_status',
                       'publicKeyJwk', 'createdAt', 'updatedAt'
                     ]);
 
@@ -337,6 +376,7 @@ service cloud.firestore {
                       ])
                     ) || (
                       isOwner(userId)
+                      && isAccountActive(userId)
                       && request.resource.data.uid == userId
                       && request.resource.data.name is string
                       && request.resource.data.name.size() > 0
@@ -357,6 +397,7 @@ service cloud.firestore {
                       && (!('businessAdmins' in request.resource.data) || request.resource.data.businessAdmins == null || (request.resource.data.businessAdmins is list && request.resource.data.businessAdmins.size() <= 20))
                       && (!('businessAdminUids' in request.resource.data) || request.resource.data.businessAdminUids == null || (request.resource.data.businessAdminUids is list && request.resource.data.businessAdminUids.size() <= 20))
                       && validSearchableEmailPolicy()
+                      && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['account_status'])
                       && request.resource.data.keys().hasOnly([
                         'uid', 'name', 'displayName', 'username', 'bio', 'location',
                         'roleLabel', 'accountKind', 'category', 'website', 'publicContact', 'links',
@@ -367,7 +408,7 @@ service cloud.firestore {
                         'showLastSeen', 'presencePrivacy', 'allowEmailSearch', 'searchableEmail',
                         'searchName', 'searchUsername', 'searchTokens',
                         'verificationStatus', 'verificationType', 'verifiedAtMs', 'businessLegalName',
-                        'verificationTokenJti', 'verificationRequestId',
+                        'verificationTokenJti', 'verificationRequestId', 'account_status', 'updatedAtMs',
                         'publicKeyJwk', 'createdAt', 'updatedAt'
                       ])
                       && (
@@ -406,10 +447,12 @@ service cloud.firestore {
     match /follows/{followId} {
       allow read: if isAuthenticated();
       allow create: if isAuthenticated()
+                    && isAccountActive(request.auth.uid)
                     && request.resource.data.followerId == request.auth.uid
                     && request.resource.data.followingId is string
                     && request.resource.data.followingId.size() > 0
                     && request.resource.data.followingId != request.auth.uid
+                    && isAccountActive(request.resource.data.followingId)
                     && followId == (request.auth.uid + '_' + request.resource.data.followingId)
                     && request.resource.data.keys().hasOnly([
                       'followerId', 'followingId', 'createdAtMs', 'createdAt'
@@ -422,6 +465,7 @@ service cloud.firestore {
     match /posts/{postId} {
       function isValidPostCreate(data) {
         return isAuthenticated()
+          && isAccountActive(request.auth.uid)
           && isValidId(postId)
           && (data.authorId == request.auth.uid || isBusinessProfileAdmin(data.authorId))
           && data.privacy in ['public', 'followers', 'private']
@@ -455,74 +499,78 @@ service cloud.firestore {
 
       allow create: if isValidPostCreate(request.resource.data);
 
-      allow update: if (
-                      // Author or authorized business admin editing post content/privacy/media/pin (counters & ownership immutable)
-                      isAuthenticated()
-                      && (resource.data.authorId == request.auth.uid || isBusinessProfileAdmin(resource.data.authorId))
-                      && request.resource.data.authorId == resource.data.authorId
-                      && (!('createdAtMs' in resource.data) || request.resource.data.createdAtMs == resource.data.createdAtMs)
-                      && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-                        'content', 'privacy', 'media', 'imageUrl', 'isFeatured', 'isPinned', 'pinnedAtMs', 'updatedAtMs', 'updatedAt'
-                      ])
-                      && (!('privacy' in request.resource.data) || request.resource.data.privacy in ['public', 'followers', 'private'])
-                      && (!('content' in request.resource.data) || (request.resource.data.content is string && request.resource.data.content.size() <= 10000))
-                      && (!('isPinned' in request.resource.data) || request.resource.data.isPinned is bool)
-                      && (!('isFeatured' in request.resource.data) || request.resource.data.isFeatured is bool)
-                    )
-                    || (
-                      // Like counter step: +1 requires existing user like doc; -1 requires deleted user like doc
-                      isAuthenticated()
-                      && canReadPostData(resource.data)
-                      && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likesCount', 'updatedAtMs'])
-                      && request.resource.data.updatedAtMs is number
-                      && (
-                        (request.resource.data.likesCount == resource.data.get('likesCount', 0) + 1
-                         && exists(/databases/$(database)/documents/posts/$(postId)/likes/$(request.auth.uid)))
-                        || (resource.data.get('likesCount', 0) > 0
-                            && request.resource.data.likesCount == resource.data.get('likesCount', 0) - 1
-                            && !exists(/databases/$(database)/documents/posts/$(postId)/likes/$(request.auth.uid)))
+      allow update: if isAccountActive(request.auth.uid) && (
+                      (
+                        // Author or authorized business admin editing post content/privacy/media/pin (counters & ownership immutable)
+                        isAuthenticated()
+                        && (resource.data.authorId == request.auth.uid || isBusinessProfileAdmin(resource.data.authorId))
+                        && request.resource.data.authorId == resource.data.authorId
+                        && (!('createdAtMs' in resource.data) || request.resource.data.createdAtMs == resource.data.createdAtMs)
+                        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                          'content', 'privacy', 'media', 'imageUrl', 'isFeatured', 'isPinned', 'pinnedAtMs', 'updatedAtMs', 'updatedAt'
+                        ])
+                        && (!('privacy' in request.resource.data) || request.resource.data.privacy in ['public', 'followers', 'private'])
+                        && (!('content' in request.resource.data) || (request.resource.data.content is string && request.resource.data.content.size() <= 10000))
+                        && (!('isPinned' in request.resource.data) || request.resource.data.isPinned is bool)
+                        && (!('isFeatured' in request.resource.data) || request.resource.data.isFeatured is bool)
                       )
-                    )
-                    || (
-                      // Comment counter step: strictly +1 or -1
-                      isAuthenticated()
-                      && canReadPostData(resource.data)
-                      && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['commentsCount', 'updatedAtMs'])
-                      && request.resource.data.updatedAtMs is number
-                      && (
-                        request.resource.data.commentsCount == resource.data.get('commentsCount', 0) + 1
-                        || (resource.data.get('commentsCount', 0) > 0
-                            && request.resource.data.commentsCount == resource.data.get('commentsCount', 0) - 1)
+                      || (
+                        // Like counter step: +1 requires existing user like doc; -1 requires deleted user like doc
+                        isAuthenticated()
+                        && canReadPostData(resource.data)
+                        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likesCount', 'updatedAtMs'])
+                        && request.resource.data.updatedAtMs is number
+                        && (
+                          (request.resource.data.likesCount == resource.data.get('likesCount', 0) + 1
+                           && exists(/databases/$(database)/documents/posts/$(postId)/likes/$(request.auth.uid)))
+                          || (resource.data.get('likesCount', 0) > 0
+                              && request.resource.data.likesCount == resource.data.get('likesCount', 0) - 1
+                              && !exists(/databases/$(database)/documents/posts/$(postId)/likes/$(request.auth.uid)))
+                        )
                       )
-                    )
-                    || (
-                      // Share counter step: strictly +1
-                      isAuthenticated()
-                      && canReadPostData(resource.data)
-                      && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['sharesCount', 'updatedAtMs'])
-                      && request.resource.data.updatedAtMs is number
-                      && request.resource.data.sharesCount == resource.data.get('sharesCount', 0) + 1
-                    )
-                    || (
-                      // View counter step: strictly +1 gated by deduplicated viewer marker doc
-                      isAuthenticated()
-                      && canReadPostData(resource.data)
-                      && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['viewsCount', 'updatedAtMs'])
-                      && request.resource.data.updatedAtMs is number
-                      && request.resource.data.viewsCount == resource.data.get('viewsCount', 0) + 1
-                      && exists(/databases/$(database)/documents/posts/$(postId)/views/$(request.auth.uid))
+                      || (
+                        // Comment counter step: strictly +1 or -1
+                        isAuthenticated()
+                        && canReadPostData(resource.data)
+                        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['commentsCount', 'updatedAtMs'])
+                        && request.resource.data.updatedAtMs is number
+                        && (
+                          request.resource.data.commentsCount == resource.data.get('commentsCount', 0) + 1
+                          || (resource.data.get('commentsCount', 0) > 0
+                              && request.resource.data.commentsCount == resource.data.get('commentsCount', 0) - 1)
+                        )
+                      )
+                      || (
+                        // Share counter step: strictly +1
+                        isAuthenticated()
+                        && canReadPostData(resource.data)
+                        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['sharesCount', 'updatedAtMs'])
+                        && request.resource.data.updatedAtMs is number
+                        && request.resource.data.sharesCount == resource.data.get('sharesCount', 0) + 1
+                      )
+                      || (
+                        // View counter step: strictly +1 gated by deduplicated viewer marker doc
+                        isAuthenticated()
+                        && canReadPostData(resource.data)
+                        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['viewsCount', 'updatedAtMs'])
+                        && request.resource.data.updatedAtMs is number
+                        && request.resource.data.viewsCount == resource.data.get('viewsCount', 0) + 1
+                        && exists(/databases/$(database)/documents/posts/$(postId)/views/$(request.auth.uid))
+                      )
                     );
 
-      allow delete: if isAuthenticated() && (resource.data.authorId == request.auth.uid || isBusinessProfileAdmin(resource.data.authorId));
+      allow delete: if isAuthenticated() && isAccountActive(request.auth.uid) && (resource.data.authorId == request.auth.uid || isBusinessProfileAdmin(resource.data.authorId));
 
       // Post likes subcollection (strictly tied to authenticated voter UID)
       match /likes/{userId} {
         allow read: if canReadPostData(get(/databases/$(database)/documents/posts/$(postId)).data);
         allow create: if isOwner(userId)
+                      && isAccountActive(userId)
                       && canReadPostData(get(/databases/$(database)/documents/posts/$(postId)).data)
                       && request.resource.data.userId == request.auth.uid;
         allow update: if false;
         allow delete: if isOwner(userId)
+                      && isAccountActive(userId)
                       && canReadPostData(get(/databases/$(database)/documents/posts/$(postId)).data);
       }
 
@@ -542,12 +590,14 @@ service cloud.firestore {
       match /comments/{commentId} {
         allow read: if canReadPostData(get(/databases/$(database)/documents/posts/$(postId)).data);
         allow create: if isAuthenticated()
+                      && isAccountActive(request.auth.uid)
                       && canReadPostData(get(/databases/$(database)/documents/posts/$(postId)).data)
                       && request.resource.data.authorId == request.auth.uid
                       && request.resource.data.content is string
                       && request.resource.data.content.size() > 0
                       && request.resource.data.content.size() <= 2000;
         allow delete: if isAuthenticated()
+                      && isAccountActive(request.auth.uid)
                       && (resource.data.authorId == request.auth.uid
                           || get(/databases/$(database)/documents/posts/$(postId)).data.authorId == request.auth.uid);
         allow update: if false;
@@ -559,6 +609,7 @@ service cloud.firestore {
       allow read: if canReadJournalData(resource.data);
 
       allow create: if isAuthenticated()
+                    && isAccountActive(request.auth.uid)
                     && isValidId(journalId)
                     && request.resource.data.journal_id == journalId
                     && (request.resource.data.author_id == request.auth.uid || isBusinessProfileAdmin(request.resource.data.author_id))
@@ -579,6 +630,7 @@ service cloud.firestore {
                     ]);
 
       allow update: if isAuthenticated()
+                    && isAccountActive(request.auth.uid)
                     && (resource.data.author_id == request.auth.uid || isBusinessProfileAdmin(resource.data.author_id))
                     && request.resource.data.journal_id == resource.data.journal_id
                     && request.resource.data.author_id == resource.data.author_id
@@ -591,6 +643,7 @@ service cloud.firestore {
                     ]);
 
       allow delete: if isAuthenticated()
+                    && isAccountActive(request.auth.uid)
                     && (resource.data.author_id == request.auth.uid || isBusinessProfileAdmin(resource.data.author_id));
     }
 
@@ -599,6 +652,7 @@ service cloud.firestore {
       allow read: if canReadEventData(resource.data);
 
       allow create: if isAuthenticated()
+                    && isAccountActive(request.auth.uid)
                     && isValidId(eventId)
                     && (request.resource.data.authorId == request.auth.uid || isBusinessProfileAdmin(request.resource.data.authorId))
                     && request.resource.data.title is string
@@ -617,6 +671,7 @@ service cloud.firestore {
                     ]);
 
       allow update: if isAuthenticated()
+                    && isAccountActive(request.auth.uid)
                     && (
                       (
                         (resource.data.authorId == request.auth.uid || isBusinessProfileAdmin(resource.data.authorId))
@@ -637,6 +692,7 @@ service cloud.firestore {
                     );
 
       allow delete: if isAuthenticated()
+                    && isAccountActive(request.auth.uid)
                     && (resource.data.authorId == request.auth.uid || isBusinessProfileAdmin(resource.data.authorId));
     }
 
@@ -645,10 +701,12 @@ service cloud.firestore {
       allow read: if isAuthenticated() && resource.data.recipientId == request.auth.uid;
 
       allow create: if isAuthenticated()
+                    && isAccountActive(request.auth.uid)
                     && request.resource.data.actorId == request.auth.uid
                     && request.resource.data.recipientId is string
                     && request.resource.data.recipientId.size() > 0
                     && request.resource.data.recipientId != request.auth.uid
+                    && isAccountActive(request.resource.data.recipientId)
                     && request.resource.data.type in ['like', 'comment', 'reply', 'follow', 'message', 'call', 'community', 'journal']
                     && request.resource.data.isRead == false
                     && request.resource.data.targetRoute in ['feed', 'profile', 'chat', 'notifications', 'community']
@@ -704,16 +762,19 @@ service cloud.firestore {
 
     // Presence collection (online/offline/inCall, privacy mode, and lastSeen)
     match /presence/{userId} {
-      allow read: if isAuthenticated();
+      allow get: if isAuthenticated() && (resource == null || resource.data.get('account_status', 'active') == 'active');
+      allow list: if isAuthenticated() && resource.data.get('account_status', 'active') == 'active';
       allow create, update: if isOwner(userId)
+                            && isAccountActive(userId)
                             && request.resource.data.uid == userId
                             && request.resource.data.isOnline is bool
                             && request.resource.data.lastSeen is number
                             && request.resource.data.showLastSeen is bool
+                            && (!('account_status' in request.resource.data) || request.resource.data.account_status == 'active')
                             && (!('presencePrivacy' in request.resource.data) || request.resource.data.presencePrivacy in ['everyone', 'followers', 'nobody'])
                             && (!('inCall' in request.resource.data) || request.resource.data.inCall is bool)
                             && request.resource.data.keys().hasOnly([
-                              'uid', 'isOnline', 'inCall', 'lastSeen', 'showLastSeen', 'presencePrivacy', 'updatedAt'
+                              'uid', 'isOnline', 'inCall', 'lastSeen', 'showLastSeen', 'presencePrivacy', 'account_status', 'updatedAtMs', 'updatedAt'
                             ]);
       allow delete: if false;
     }
@@ -744,6 +805,7 @@ service cloud.firestore {
       allow list: if isAuthenticated() && request.auth.uid in resource.data.participantIds;
 
       allow create: if isAuthenticated()
+                    && isAccountActive(request.auth.uid)
                     && request.resource.data.participantIds is list
                     && request.auth.uid in request.resource.data.participantIds
                     && request.resource.data.isGroup is bool
@@ -754,6 +816,8 @@ service cloud.firestore {
                         request.resource.data.isGroup == false
                         && request.resource.data.participantIds.size() == 2
                         && request.resource.data.participantIds[0] != request.resource.data.participantIds[1]
+                        && isAccountActive(request.resource.data.participantIds[0])
+                        && isAccountActive(request.resource.data.participantIds[1])
                         && (
                           convId == ('dm_' + request.resource.data.participantIds[0] + '_' + request.resource.data.participantIds[1])
                           || convId == ('dm_' + request.resource.data.participantIds[1] + '_' + request.resource.data.participantIds[0])
@@ -771,6 +835,7 @@ service cloud.firestore {
                     );
 
       allow update: if isAuthenticated()
+                    && isAccountActive(request.auth.uid)
                     && request.resource.data.get('isGroup', false) == resource.data.get('isGroup', false)
                     && (
                       // Standard participant messaging & personal settings update
@@ -941,8 +1006,17 @@ service cloud.firestore {
         allow read: if isConversationParticipant(convId);
 
         allow create: if isAuthenticated()
+                      && isAccountActive(request.auth.uid)
                       && conversationExists(convId)
                       && request.resource.data.senderId == request.auth.uid
+                      && (
+                        conversationData(convId).get('isGroup', false) == true
+                        || (
+                          conversationData(convId).participantIds.size() == 2
+                          && isAccountActive(conversationData(convId).participantIds[0])
+                          && isAccountActive(conversationData(convId).participantIds[1])
+                        )
+                      )
                       && (
                         canSendInConv(conversationData(convId), request.auth.uid)
                         || request.resource.data.get('isSystemNotice', false) == true
@@ -973,6 +1047,7 @@ service cloud.firestore {
                       ]);
 
         allow update: if isConversationParticipant(convId)
+                      && isAccountActive(request.auth.uid)
                       && request.resource.data.senderId == resource.data.senderId
                       && request.resource.data.get('createdAtMs', 0) == resource.data.get('createdAtMs', 0)
                       && request.resource.data.get('isDisappearing', false) == resource.data.get('isDisappearing', false)
@@ -1160,8 +1235,10 @@ service cloud.firestore {
       allow read: if isCallMember(resource.data);
 
       allow create: if isAuthenticated()
+                    && isAccountActive(request.auth.uid)
                     && request.resource.data.callerId == request.auth.uid
                     && request.resource.data.calleeId is string
+                    && isAccountActive(request.resource.data.calleeId)
                     && request.resource.data.roomName is string
                     && request.resource.data.roomName.size() > 0
                     && request.resource.data.participantIds is list
@@ -1178,6 +1255,7 @@ service cloud.firestore {
                     ]);
 
       allow update: if isCallMember(resource.data)
+                    && isAccountActive(request.auth.uid)
                     && request.resource.data.callerId == resource.data.callerId
                     && request.resource.data.calleeId == resource.data.calleeId
                     && request.resource.data.participantIds == resource.data.participantIds
@@ -1586,6 +1664,16 @@ service cloud.firestore {
                     );
 
       allow delete: if false;
+    }
+
+    // Account OTP challenges (`account_otps/{otpId}`) - strictly backend service-account only
+    match /account_otps/{otpId} {
+      allow read, write: if false;
+    }
+
+    // Account Lifecycle audit logs (`account_audit_logs/{logId}`) - strictly backend service-account only
+    match /account_audit_logs/{logId} {
+      allow read, write: if false;
     }
 
     // Default deny for all other collections

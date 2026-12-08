@@ -298,8 +298,25 @@ export async function createOrOpenDirectConversation(
   currentUser: UserProfile,
   peerUser: UserProfile
 ): Promise<string> {
+  if (currentUser.account_status && currentUser.account_status !== 'active') {
+    throw new Error('Tài khoản của bạn hiện đang tạm ngưng hoặc chờ xóa, không thể nhắn tin.');
+  }
+  if (peerUser.account_status && peerUser.account_status !== 'active') {
+    throw new Error('Tài khoản này đang bị vô hiệu hóa hoặc không còn hoạt động, không thể nhắn tin.');
+  }
+
   await auth.authStateReady();
   const selfUid = auth.currentUser?.uid || currentUser.id;
+
+  const peerPubSnap = await getDoc(doc(db, 'public_profiles', peerUser.id)).catch(() => null);
+  if (peerPubSnap && !peerPubSnap.exists()) {
+    throw new Error('Tài khoản người nhận đã bị vô hiệu hóa hoặc không tồn tại.');
+  }
+  const peerPubStatus = peerPubSnap?.data()?.account_status;
+  if (peerPubStatus && peerPubStatus !== 'active') {
+    throw new Error('Tài khoản này đang bị vô hiệu hóa hoặc không còn hoạt động, không thể nhắn tin.');
+  }
+
   const sortedIds = [selfUid, peerUser.id].sort();
   const deterministicId = `dm_${sortedIds[0]}_${sortedIds[1]}`;
   const docRef = doc(db, CONVERSATIONS_COLLECTION, deterministicId);
@@ -465,8 +482,24 @@ export async function sendFirestoreMessage(payload: SendMessagePayload): Promise
   } = payload;
 
   await auth.authStateReady();
+  if (!isSystemNotice && sender.account_status && sender.account_status !== 'active') {
+    throw new Error('Tài khoản của bạn đang bị vô hiệu hóa hoặc chờ xóa, không thể gửi tin nhắn.');
+  }
   const senderUid = auth.currentUser?.uid || sender.id;
   const convRef = doc(db, CONVERSATIONS_COLLECTION, conversationId);
+  if (!isSystemNotice && conversationId.startsWith('dm_')) {
+    const convPreSnap = await getDoc(convRef).catch(() => null);
+    const pIds: string[] = Array.isArray(convPreSnap?.data()?.participantIds)
+      ? convPreSnap!.data()!.participantIds
+      : [];
+    const peerUid = pIds.find((id) => id !== senderUid);
+    if (peerUid) {
+      const peerPub = await getDoc(doc(db, 'public_profiles', peerUid)).catch(() => null);
+      if (peerPub && (!peerPub.exists() || (peerPub.data()?.account_status && peerPub.data()?.account_status !== 'active'))) {
+        throw new Error('Tài khoản người nhận đang bị vô hiệu hóa hoặc không còn hoạt động.');
+      }
+    }
+  }
   const msgsRef = collection(db, CONVERSATIONS_COLLECTION, conversationId, 'messages');
   const nowMs = Date.now();
   const timeLabel = new Date(nowMs).toLocaleTimeString('vi-VN', {

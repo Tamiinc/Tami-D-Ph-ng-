@@ -174,6 +174,7 @@ export interface CallCreationErrorDetails {
     | 'self-call'
     | 'mock-user-call'
     | 'invalid-recipient'
+    | 'account-unavailable'
     | 'resource-exhausted'
     | 'unknown';
   message: string;
@@ -209,6 +210,13 @@ export function parseCallError(error: unknown): CallCreationErrorDetails {
     return {
       code: 'mock-user-call',
       message: 'Tài khoản mẫu chưa liên kết Firebase. Hãy chọn một tài khoản thành viên thực để gọi.',
+      originalError: error,
+    };
+  }
+  if (rawMsg.includes('account_unavailable') || rawMsg.includes('account-unavailable')) {
+    return {
+      code: 'account-unavailable',
+      message: 'Tài khoản người nhận đang bị vô hiệu hóa hoặc không còn hoạt động, không thể thực hiện cuộc gọi.',
       originalError: error,
     };
   }
@@ -337,6 +345,15 @@ export async function initiateCall(params: {
   const roomName = `tami-${cleanConvId ? cleanConvId.slice(0, 10) : 'call'}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 
   const serverCheck = !isGroup ? await checkServerCallAvailability(calleeId) : null;
+  if (!isGroup) {
+    if (serverCheck?.reason === 'account_unavailable') {
+      throw new Error('account_unavailable');
+    }
+    const pubSnap = await getDoc(doc(db, 'public_profiles', calleeId)).catch(() => null);
+    if (pubSnap && (!pubSnap.exists() || (pubSnap.data()?.account_status && pubSnap.data()?.account_status !== 'active'))) {
+      throw new Error('account_unavailable');
+    }
+  }
   const initialStatus: CallStatus = isGroup
     ? 'ringing'
     : serverCheck?.availability === 'busy'

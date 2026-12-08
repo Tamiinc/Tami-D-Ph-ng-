@@ -73,6 +73,34 @@
       "destination": "/api/verification?actionHint=revoke"
     },
     {
+      "source": "/api/account/status",
+      "destination": "/api/account?action=status"
+    },
+    {
+      "source": "/api/account/otp/send",
+      "destination": "/api/account?action=otp_send"
+    },
+    {
+      "source": "/api/account/deactivate",
+      "destination": "/api/account?action=deactivate"
+    },
+    {
+      "source": "/api/account/delete",
+      "destination": "/api/account?action=delete"
+    },
+    {
+      "source": "/api/account/reactivate",
+      "destination": "/api/account?action=reactivate"
+    },
+    {
+      "source": "/api/account/recover",
+      "destination": "/api/account?action=recover"
+    },
+    {
+      "source": "/api/cron/account-deletions",
+      "destination": "/api/account?action=cron_delete"
+    },
+    {
       "source": "/((?!api/|.*\\..*).*)",
       "destination": "/index.html"
     }

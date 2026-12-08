@@ -45,6 +45,28 @@ export interface UserVerificationSummary {
   businessLegalName?: string;
 }
 
+export type AccountLifecycleStatus =
+  | 'active'
+  | 'deactivated'
+  | 'deletion_pending'
+  | 'deletion_processing'
+  | 'deleted';
+
+export interface AccountLifecycleState {
+  account_id: string;
+  account_status: AccountLifecycleStatus;
+  emailVerified: boolean;
+  maskedEmail?: string | null;
+  deactivated_at?: string | null;
+  deletion_requested_at?: string | null;
+  deletion_scheduled_at?: string | null;
+  deletion_completed_at?: string | null;
+  recovery_deadline?: string | null;
+  recoveryEligible?: boolean;
+  sessionRevoked?: boolean;
+  updated_at?: string | null;
+}
+
 export type PresencePrivacy = 'everyone' | 'followers' | 'nobody';
 
 export interface TypingUserState {
@@ -221,6 +243,18 @@ export interface UserProfile {
   presencePrivacy?: PresencePrivacy;
   allowEmailSearch?: boolean;
   publicKeyJwk?: JsonWebKey;
+  account_id?: string;
+  account_status?: AccountLifecycleStatus;
+  deactivated_at?: string | null;
+  deletion_requested_at?: string | null;
+  deletion_scheduled_at?: string | null;
+  deletion_scheduled_atMs?: number | null;
+  deletion_completed_at?: string | null;
+  recovery_deadline?: string | null;
+  recovery_deadlineMs?: number | null;
+  email_verified?: boolean;
+  sessionRevokedAtMs?: number | null;
+  updated_at?: string | null;
 }
 
 export type PostPrivacy = 'public' | 'followers' | 'private';

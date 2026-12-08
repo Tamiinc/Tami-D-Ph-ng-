@@ -849,6 +849,9 @@ function TamiIdPortal({ initialMode }: { initialMode: 'login' | 'register' }) {
                   Kích hoạt tài khoản bằng mã QR / Mã kích hoạt
                 </button>
               </div>
+              <p className="text-[11px] text-[var(--tami-text-muted)] leading-relaxed px-2">
+                Tài khoản đã vô hiệu hóa hoặc đang trong thời hạn 30 ngày chờ xóa có thể đăng nhập lại tại đây để xác thực OTP email và kích hoạt/khôi phục.
+              </p>
               <button
                 type="button"
                 onClick={() => navigate('chat')}

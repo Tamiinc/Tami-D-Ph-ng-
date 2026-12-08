@@ -9,12 +9,13 @@
     "start": "node server.js",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test": "tsx tests/callSystemVerification.ts"
+    "test": "tsx tests/callSystemVerification.ts && tsx tests/accountLifecycleVerification.ts"
   },
   "dependencies": {
     "@google/genai": "^3.6.1",
     "@tailwindcss/vite": "^4.3.3",
     "@types/busboy": "^1.5.5",
+    "@types/nodemailer": "^8.0.2",
     "@types/pdf-parse": "^1.1.5",
     "@types/qrcode": "^1.5.6",
     "@vitejs/plugin-react": "^6.1.1",
@@ -30,6 +31,7 @@
     "lucide-react": "^0.546.0",
     "mammoth": "^1.13.0",
     "motion": "^12.23.24",
+    "nodemailer": "^10.6.4",
     "pdf-parse": "^2.4.5",
     "pdfjs-dist": "^6.5.438",
     "qrcode": "^1.5.4",

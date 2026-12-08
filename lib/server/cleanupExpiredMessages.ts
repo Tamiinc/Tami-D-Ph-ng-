@@ -4,6 +4,7 @@ import {
   deleteCloudinaryResource,
   inferCloudinaryResourceFromMessageMeta,
 } from './cloudinary.js';
+import { runScheduledAccountDeletions } from './accountLifecycleHandler.js';
 
 const DEFAULT_PROJECT_ID = 'tami-chat';
 const DEFAULT_BUCKET = 'tami-chat.firebasestorage.app';
@@ -477,10 +478,19 @@ export async function handleCleanupExpiredRequest(
 
   try {
     const summary = await runExpiredMessagesCleanup(source);
+    let accountDeletionSummary: Record<string, unknown> | null = null;
+    try {
+      accountDeletionSummary = await runScheduledAccountDeletions(source);
+    } catch (delErr: any) {
+      accountDeletionSummary = {
+        ok: false,
+        error: delErr?.message || 'ACCOUNT_DELETION_WORKER_FAILED',
+      };
+    }
     return {
       statusCode: 200,
       headers: NO_STORE_JSON,
-      body: JSON.stringify(summary),
+      body: JSON.stringify({ ...summary, accountDeletionSummary }),
     };
   } catch (err: any) {
     const msg = err?.message || 'Cleanup failed';

@@ -13,6 +13,7 @@ import { OfflineIndicator } from '@/src/components/ui/OfflineIndicator';
 import { TamiGlobalLoader } from '@/src/components/ui/TamiGlobalLoader';
 import { ErrorBoundary } from '@/src/components/ui/ErrorBoundary';
 import { TamiGradientSpinner } from '@/src/components/ui/TamiGradientSpinner';
+import { AccountLifecycleGateModal } from '@/src/components/auth/AccountLifecycleGateModal';
 import { detectPlatform } from '@/src/lib/platform/platformDetection';
 import { ChatPage } from '@/src/pages/ChatPage';
 
@@ -117,6 +118,18 @@ function TamiRouter() {
   );
 }
 
+function AccountLifecycleOverlay() {
+  const { accountLifecycleGate, restoreAfterLifecycleGate, logoutSession } = useAppState();
+  if (!accountLifecycleGate) return null;
+  return (
+    <AccountLifecycleGateModal
+      lifecycle={accountLifecycleGate}
+      onRestored={restoreAfterLifecycleGate}
+      onSignOut={logoutSession}
+    />
+  );
+}
+
 export default function App() {
   return (
     <MotionConfig reducedMotion="user">
@@ -132,6 +145,7 @@ export default function App() {
               <AppShell>
                 <TamiRouter />
               </AppShell>
+              <AccountLifecycleOverlay />
               <TamiScrollbar />
               <TamiGlobalLoader />
               <OfflineIndicator />

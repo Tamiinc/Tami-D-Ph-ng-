@@ -1,4 +1,5 @@
 import {
+  assertActiveAccountServer,
   createJsonResponse,
   createRequestId,
   firestoreCreateDoc,
@@ -189,6 +190,7 @@ export async function handleGroupsRequest(req: {
 
     const { user, idToken } = await requireAuthenticatedCaller(req.headers);
     const bearerToken = await resolveFirestoreBearerToken(idToken);
+    await assertActiveAccountServer(user.uid, bearerToken, user);
 
     if (!checkRateLimit(user.uid, 'groups_api', 60, 60_000)) {
       return createJsonResponse(429, {

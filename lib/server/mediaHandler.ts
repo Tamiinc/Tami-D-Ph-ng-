@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import type { IncomingMessage } from 'http';
 import Busboy from 'busboy';
 import {
+  assertActiveAccountServer,
   createJsonResponse,
   createRequestId,
   deleteStorageObjectOptional,
@@ -368,6 +369,7 @@ export async function handleMediaRequest(
 
     const { user, idToken } = await requireAuthenticatedCaller(req.headers);
     const dbToken = await resolveFirestoreBearerToken(idToken);
+    await assertActiveAccountServer(user.uid, dbToken, user);
 
     if (method === 'GET') {
       const action = String(req.query?.action || '').trim();

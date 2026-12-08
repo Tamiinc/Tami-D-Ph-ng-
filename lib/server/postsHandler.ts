@@ -1,4 +1,5 @@
 import {
+  assertActiveAccountServer,
   createJsonResponse,
   createRequestId,
   deleteStorageObjectOptional,
@@ -182,15 +183,33 @@ export async function handlePostsRequest(
       for (const r of [...rows, ...ownRows]) {
         merged.set(r.id, { id: r.id, ...r.data });
       }
-      const posts = Array.from(merged.values()).sort(
-        (a, b) => Number(b.createdAtMs || 0) - Number(a.createdAtMs || 0)
+      const candidatePosts = Array.from(merged.values());
+      const authorIds = Array.from(
+        new Set(candidatePosts.map((p) => String(p.authorId || '')).filter(Boolean))
       );
+      const activeAuthorSet = new Set<string>();
+      await Promise.all(
+        authorIds.map(async (aid) => {
+          const prof = await firestoreGetDoc(
+            `public_profiles/${encodeURIComponent(aid)}`,
+            dbToken
+          ).catch(() => ({ exists: false, data: null }));
+          const status = String(prof.data?.account_status || 'active');
+          if (!prof.exists || status === 'active') {
+            activeAuthorSet.add(aid);
+          }
+        })
+      );
+      const posts = candidatePosts
+        .filter((p) => activeAuthorSet.has(String(p.authorId || '')))
+        .sort((a, b) => Number(b.createdAtMs || 0) - Number(a.createdAtMs || 0));
 
       return createJsonResponse(200, { requestId, posts });
     }
 
     const { user, idToken } = await requireAuthenticatedCaller(req.headers);
     const dbToken = await resolveFirestoreBearerToken(idToken);
+    await assertActiveAccountServer(user.uid, dbToken, user);
     let body: Record<string, any> = {};
     try {
       body = parseBody(req.body);

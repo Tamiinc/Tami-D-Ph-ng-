@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import {
+  assertActiveAccountServer,
   createJsonResponse,
   createRequestId,
   deleteStorageObjectOptional,
@@ -343,6 +344,17 @@ export async function handleJournalsRequest(
           return createJsonResponse(404, { requestId, error: 'JOURNAL_NOT_FOUND' });
         }
         const authorId = String(snap.data.author_id || '');
+        const authorProf = await firestoreGetDoc(
+          `public_profiles/${encodeURIComponent(authorId)}`,
+          dbToken
+        ).catch(() => ({ exists: false, data: null }));
+        if (authorProf.exists && String(authorProf.data?.account_status || 'active') !== 'active') {
+          return createJsonResponse(404, {
+            requestId,
+            error: 'ACCOUNT_UNAVAILABLE',
+            message: 'Tài khoản này hiện không khả dụng.',
+          });
+        }
         const operator = viewerUid
           ? await getProfileOperatorPermission({ actorUid: viewerUid, targetProfileId: authorId, dbToken })
           : { authorized: false, role: null, profileData: null };
@@ -367,6 +379,14 @@ export async function handleJournalsRequest(
           error: 'MISSING_AUTHOR_ID',
           message: 'Thiếu mã tài khoản để tải danh sách nhật ký.',
         });
+      }
+
+      const authorProf = await firestoreGetDoc(
+        `public_profiles/${encodeURIComponent(authorId)}`,
+        dbToken
+      ).catch(() => ({ exists: false, data: null }));
+      if (authorProf.exists && String(authorProf.data?.account_status || 'active') !== 'active') {
+        return createJsonResponse(200, { requestId, journals: [] });
       }
 
       const includeArchived = String(req.query?.includeArchived || '') === '1';
@@ -479,6 +499,7 @@ export async function handleJournalsRequest(
 
     const { user, idToken } = await requireAuthenticatedCaller(req.headers);
     const dbToken = await resolveFirestoreBearerToken(idToken);
+    await assertActiveAccountServer(user.uid, dbToken, user);
     let body: Record<string, any> = {};
     try {
       body = parseBody(req.body);

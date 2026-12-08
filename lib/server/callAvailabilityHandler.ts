@@ -1,4 +1,5 @@
 import {
+  assertActiveAccountServer,
   createJsonResponse,
   createRequestId,
   firestoreGetDoc,
@@ -53,6 +54,7 @@ export async function handleCallAvailabilityRequest(
   try {
     const { user: caller, idToken } = await requireAuthenticatedCaller(event.headers);
     const dbToken = await resolveFirestoreBearerToken(idToken);
+    await assertActiveAccountServer(caller.uid, dbToken, caller);
 
     let parsedBody: Record<string, unknown>;
     try {
@@ -72,15 +74,36 @@ export async function handleCallAvailabilityRequest(
       return createJsonResponse(400, { error: 'SELF_CALL_NOT_ALLOWED', requestId });
     }
 
-    // Check mutual block first so blocked calls are immediately refused/unavailable
-    const [blockedByCallee, callerBlockedCallee] = await Promise.all([
+    // Check mutual block and target account lifecycle status first
+    const [blockedByCallee, callerBlockedCallee, calleeProfileSnap, calleeUserSnap] = await Promise.all([
       firestoreGetDoc(`blocks/${encodeURIComponent(`${calleeId}_${caller.uid}`)}`, dbToken).catch(
         () => ({ exists: false, data: null })
       ),
       firestoreGetDoc(`blocks/${encodeURIComponent(`${caller.uid}_${calleeId}`)}`, dbToken).catch(
         () => ({ exists: false, data: null })
       ),
+      firestoreGetDoc(`public_profiles/${encodeURIComponent(calleeId)}`, dbToken).catch(
+        () => ({ exists: false, data: null })
+      ),
+      firestoreGetDoc(`users/${encodeURIComponent(calleeId)}`, dbToken).catch(
+        () => ({ exists: false, data: null })
+      ),
     ]);
+
+    const calleeAccountStatus = String(
+      calleeUserSnap.data?.account_status || calleeProfileSnap.data?.account_status || 'active'
+    );
+    if (calleeAccountStatus !== 'active') {
+      return createJsonResponse(200, {
+        ok: true,
+        availability: 'unavailable' as ServerCallAvailability,
+        reason: 'account_unavailable',
+        isOnline: false,
+        inCall: false,
+        checkedAtMs: Date.now(),
+        source: 'server_presence',
+      });
+    }
 
     if (blockedByCallee.exists || callerBlockedCallee.exists) {
       return createJsonResponse(200, {

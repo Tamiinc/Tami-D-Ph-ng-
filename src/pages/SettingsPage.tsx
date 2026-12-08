@@ -29,6 +29,7 @@ import { Avatar } from '@/src/components/ui/Avatar';
 import { IOSToggleSwitch } from '@/src/components/ui/IOSToggleSwitch';
 import { PWAInstallButton } from '@/src/components/ui/PWAInstallButton';
 import { AccountVerificationSection } from '@/src/components/settings/AccountVerificationSection';
+import { AccountLifecycleSection } from '@/src/components/settings/AccountLifecycleSection';
 import { TamiOsVersionCard } from '@/src/components/settings/TamiOsVersionCard';
 import { PolicyModal } from '@/src/components/legal/PolicyModal';
 import type { PolicyDocumentId } from '@/src/data/policies';
@@ -846,6 +847,9 @@ export function SettingsPage() {
           Đơn vị phát triển: Tami Inc. · Hỗ trợ chính thức: tami.inc.os@gmail.com
         </p>
       </GlassCard>
+
+      {/* Mục 8 (Cuối Cài đặt): Tài khoản và bảo mật → Vô hiệu hóa hoặc xóa tài khoản */}
+      <AccountLifecycleSection />
 
       <PolicyModal
         open={policyModalTab !== null}

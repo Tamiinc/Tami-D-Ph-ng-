@@ -4,6 +4,7 @@ import {
   signInWithPopup,
   signOut,
   sendPasswordResetEmail,
+  sendEmailVerification,
   updateProfile as updateAuthProfile,
   EmailAuthProvider,
   reauthenticateWithCredential,
@@ -27,6 +28,7 @@ import {
 } from 'firebase/firestore';
 import { auth, db, OperationType, handleFirestoreError } from './config';
 import type {
+  AccountLifecycleStatus,
   BusinessAdminMember,
   BusinessAdminRole,
   LanguageCode,
@@ -80,6 +82,19 @@ const ALLOWED_USER_DOC_KEYS = new Set([
   'verificationTokenJti',
   'verificationRequestId',
   'publicKeyJwk',
+  'account_id',
+  'account_status',
+  'deactivated_at',
+  'deletion_requested_at',
+  'deletion_scheduled_at',
+  'deletion_scheduled_atMs',
+  'deletion_completed_at',
+  'recovery_deadline',
+  'recovery_deadlineMs',
+  'email_verified',
+  'sessionRevokedAtMs',
+  'updated_at',
+  'updatedAtMs',
   'createdAt',
   'updatedAt',
 ]);
@@ -283,6 +298,16 @@ export function buildSearchTokens(
  * (such as accidental `email` fields) are cleanly purged to satisfy `firestore.rules`.
  */
 export async function syncPublicProfileDoc(profile: UserProfile): Promise<void> {
+  if (profile.account_status && profile.account_status !== 'active') {
+    return;
+  }
+  const pubRef = doc(db, PUBLIC_PROFILES_COLLECTION, profile.id);
+  const existingSnap = await getDoc(pubRef).catch(() => null);
+  const existingData = existingSnap?.exists() ? existingSnap.data() : null;
+  if (existingData?.account_status && existingData.account_status !== 'active') {
+    return;
+  }
+
   const allowEmailSearch = Boolean(profile.allowEmailSearch);
   const tokenEmail = auth.currentUser?.email?.trim().toLowerCase() || '';
   const profileEmail = (profile.email || '').trim().toLowerCase();
@@ -295,10 +320,6 @@ export async function syncPublicProfileDoc(profile: UserProfile): Promise<void> 
   const searchName = normalizeSearchText(displayName);
   const searchUsername = normalizeUsername(cleanUsername, profile.id.slice(0, 8));
   const searchTokens = buildSearchTokens(displayName, searchUsername, searchableEmail);
-
-  const pubRef = doc(db, PUBLIC_PROFILES_COLLECTION, profile.id);
-  const existingSnap = await getDoc(pubRef).catch(() => null);
-  const existingData = existingSnap?.exists() ? existingSnap.data() : null;
 
   const preservedVerification: Record<string, any> = {};
   if (existingData) {
@@ -338,6 +359,7 @@ export async function syncPublicProfileDoc(profile: UserProfile): Promise<void> 
 
   await setDoc(pubRef, {
     uid: profile.id,
+    account_status: 'active',
     name: displayName,
     displayName,
     username: cleanUsername,
@@ -546,6 +568,62 @@ function mapDocToProfile(uid: string, data: any, includePrivateEmail: boolean): 
           : 'everyone',
     allowEmailSearch,
     publicKeyJwk: data.publicKeyJwk || undefined,
+    account_id: typeof data.account_id === 'string' ? data.account_id : uid,
+    account_status: normalizeLifecycleStatus(data.account_status),
+    deactivated_at: typeof data.deactivated_at === 'string' ? data.deactivated_at : null,
+    deletion_requested_at:
+      typeof data.deletion_requested_at === 'string' ? data.deletion_requested_at : null,
+    deletion_scheduled_at:
+      typeof data.deletion_scheduled_at === 'string' ? data.deletion_scheduled_at : null,
+    deletion_scheduled_atMs:
+      typeof data.deletion_scheduled_atMs === 'number' ? data.deletion_scheduled_atMs : null,
+    deletion_completed_at:
+      typeof data.deletion_completed_at === 'string' ? data.deletion_completed_at : null,
+    recovery_deadline: typeof data.recovery_deadline === 'string' ? data.recovery_deadline : null,
+    recovery_deadlineMs:
+      typeof data.recovery_deadlineMs === 'number' ? data.recovery_deadlineMs : null,
+    email_verified: typeof data.email_verified === 'boolean' ? data.email_verified : undefined,
+    sessionRevokedAtMs:
+      typeof data.sessionRevokedAtMs === 'number' ? data.sessionRevokedAtMs : null,
+    updated_at: typeof data.updated_at === 'string' ? data.updated_at : null,
+  };
+}
+
+function normalizeLifecycleStatus(raw: unknown): AccountLifecycleStatus {
+  if (
+    raw === 'active' ||
+    raw === 'deactivated' ||
+    raw === 'deletion_pending' ||
+    raw === 'deletion_processing' ||
+    raw === 'deleted'
+  ) {
+    return raw;
+  }
+  return 'active';
+}
+
+export async function sendVerificationEmailToCurrentUser(): Promise<void> {
+  if (typeof auth.authStateReady === 'function') {
+    await auth.authStateReady();
+  }
+  if (!auth.currentUser) {
+    throw new Error('NO_ACTIVE_AUTH_USER');
+  }
+  await sendEmailVerification(auth.currentUser);
+}
+
+export async function reloadCurrentAuthUser(): Promise<{ emailVerified: boolean; email: string | null }> {
+  if (typeof auth.authStateReady === 'function') {
+    await auth.authStateReady();
+  }
+  if (!auth.currentUser) {
+    return { emailVerified: false, email: null };
+  }
+  await auth.currentUser.reload();
+  await auth.currentUser.getIdToken(true);
+  return {
+    emailVerified: Boolean(auth.currentUser.emailVerified),
+    email: auth.currentUser.email || null,
   };
 }
 
@@ -563,17 +641,23 @@ export async function getUserProfile(uid: string): Promise<UserProfile | null> {
         return null;
       }
       const profile = mapDocToProfile(uid, snap.data(), true);
-      try {
-        await syncPublicProfileDoc(profile);
-      } catch (syncErr) {
-        console.warn('[Public Profile Sync Warning]:', syncErr);
+      if ((profile.account_status || 'active') === 'active') {
+        try {
+          await syncPublicProfileDoc(profile);
+        } catch (syncErr) {
+          console.warn('[Public Profile Sync Warning]:', syncErr);
+        }
       }
       return profile;
     }
 
     const pubSnap = await getDoc(doc(db, PUBLIC_PROFILES_COLLECTION, uid));
     if (pubSnap.exists()) {
-      return mapDocToProfile(uid, pubSnap.data(), false);
+      const pubData = pubSnap.data();
+      if (pubData?.account_status && pubData.account_status !== 'active') {
+        return null;
+      }
+      return mapDocToProfile(uid, pubData, false);
     }
 
     return null;
@@ -642,6 +726,9 @@ export async function searchRegisteredUsersDetailed(
   const collectSnapshot = (snap: Awaited<ReturnType<typeof getDocs>>) => {
     for (const d of snap.docs) {
       const data: any = d.data();
+      if (data?.account_status && data.account_status !== 'active') {
+        continue;
+      }
       const prof = mapDocToProfile(d.id, data, false);
       const allowEmail = Boolean(data.allowEmailSearch);
       const searchableEmail = allowEmail ? normalizeSearchText(data.searchableEmail || '') : null;
@@ -860,6 +947,9 @@ async function performUpsertUserProfile(
 
     if (existingSnap.exists()) {
       const data = existingSnap.data();
+      if (data?.account_status && data.account_status !== 'active') {
+        return mapDocToProfile(user.uid, data, true);
+      }
       const allowEmailSearch =
         mergedCustom?.allowEmailSearch !== undefined
           ? Boolean(mergedCustom.allowEmailSearch)
@@ -1160,6 +1250,9 @@ export async function updateUserProfile(uid: string, patch: MutableProfilePatch)
     }
 
     const existingData = existingSnap.data();
+    if (existingData?.account_status && existingData.account_status !== 'active') {
+      throw new Error('ACCOUNT_NOT_ACTIVE');
+    }
     const cleanPatch: Record<string, any> = {
       updatedAt: serverTimestamp(),
     };

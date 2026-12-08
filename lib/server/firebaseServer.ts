@@ -46,6 +46,8 @@ export interface VerifiedFirebaseUser {
   name?: string;
   email?: string;
   emailVerified: boolean;
+  authTime?: number;
+  iat?: number;
 }
 
 export class TokenAuthError extends Error {
@@ -134,6 +136,11 @@ const REDACTED_KEYS = new Set([
   'qrpayload',
   'qrdataurl',
   'qrsvg',
+  'otp',
+  'otp_hash',
+  'otpcode',
+  'otpsalt',
+  'otp_salt',
 ]);
 
 export function sanitizeLogValue(value: unknown, depth = 0): unknown {
@@ -298,6 +305,8 @@ export async function verifyFirebaseIdToken(idToken: string): Promise<VerifiedFi
     name: typeof payload.name === 'string' ? payload.name : undefined,
     email: typeof payload.email === 'string' ? payload.email : undefined,
     emailVerified: payload.email_verified === true,
+    authTime: typeof payload.auth_time === 'number' ? payload.auth_time : undefined,
+    iat: typeof payload.iat === 'number' ? payload.iat : undefined,
   };
 }
 
@@ -406,13 +415,13 @@ export function createVerificationProofHash(input: {
 }
 
 // Optional Service Account OAuth2 token (used automatically when FIREBASE_SERVICE_ACCOUNT_JSON is provided)
-export async function getOptionalServiceAccountToken(): Promise<string | null> {
+export function getServiceAccountCredentials(): {
+  project_id?: string;
+  client_email: string;
+  private_key: string;
+} | null {
   const raw = process.env.FIREBASE_SERVICE_ACCOUNT_JSON?.trim();
   if (!raw) return null;
-
-  if (cachedServiceToken && Date.now() < cachedServiceToken.expiresAtMs - 60_000) {
-    return cachedServiceToken.token;
-  }
 
   let jsonStr = raw;
   if (!raw.startsWith('{')) {
@@ -424,7 +433,7 @@ export async function getOptionalServiceAccountToken(): Promise<string | null> {
     }
   }
 
-  let creds: { client_email?: string; private_key?: string };
+  let creds: { project_id?: string; client_email?: string; private_key?: string };
   try {
     creds = JSON.parse(jsonStr);
   } catch {
@@ -432,6 +441,20 @@ export async function getOptionalServiceAccountToken(): Promise<string | null> {
   }
 
   if (!creds.client_email || !creds.private_key) return null;
+  return {
+    project_id: creds.project_id,
+    client_email: creds.client_email,
+    private_key: creds.private_key.replace(/\\n/g, '\n'),
+  };
+}
+
+export async function getOptionalServiceAccountToken(): Promise<string | null> {
+  const creds = getServiceAccountCredentials();
+  if (!creds) return null;
+
+  if (cachedServiceToken && Date.now() < cachedServiceToken.expiresAtMs - 60_000) {
+    return cachedServiceToken.token;
+  }
 
   const nowSec = Math.floor(Date.now() / 1000);
   const header = encodeBase64Url(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
@@ -439,7 +462,7 @@ export async function getOptionalServiceAccountToken(): Promise<string | null> {
     JSON.stringify({
       iss: creds.client_email,
       scope:
-        'https://www.googleapis.com/auth/datastore https://www.googleapis.com/auth/devstorage.read_write',
+        'https://www.googleapis.com/auth/datastore https://www.googleapis.com/auth/devstorage.read_write https://www.googleapis.com/auth/identitytoolkit',
       aud: 'https://oauth2.googleapis.com/token',
       iat: nowSec,
       exp: nowSec + 3600,
@@ -449,7 +472,7 @@ export async function getOptionalServiceAccountToken(): Promise<string | null> {
   const signer = crypto.createSign('RSA-SHA256');
   signer.update(`${header}.${claimSet}`);
   signer.end();
-  const sig = encodeBase64Url(signer.sign(creds.private_key.replace(/\\n/g, '\n')));
+  const sig = encodeBase64Url(signer.sign(creds.private_key));
 
   const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
     method: 'POST',
@@ -475,6 +498,135 @@ export async function resolveFirestoreBearerToken(callerIdToken?: string): Promi
   const serviceToken = await getOptionalServiceAccountToken().catch(() => null);
   if (serviceToken) return serviceToken;
   return callerIdToken || null;
+}
+
+export async function revokeUserRefreshTokensServer(
+  uid: string
+): Promise<{ ok: boolean; reason?: string }> {
+  const serviceToken = await getOptionalServiceAccountToken().catch(() => null);
+  if (!serviceToken) return { ok: false, reason: 'SERVICE_ACCOUNT_NOT_CONFIGURED' };
+  const validSince = Math.floor(Date.now() / 1000);
+  try {
+    const res = await fetch(
+      `https://identitytoolkit.googleapis.com/v1/projects/${encodeURIComponent(
+        FIREBASE_PROJECT_ID
+      )}/accounts:update`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${serviceToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ localId: uid, validSince }),
+      }
+    );
+    if (!res.ok) {
+      const txt = await res.text().catch(() => '');
+      return { ok: false, reason: `HTTP_${res.status}:${txt.slice(0, 120)}` };
+    }
+    return { ok: true };
+  } catch (err: any) {
+    return { ok: false, reason: err?.message || 'IDENTITY_TOOLKIT_ERROR' };
+  }
+}
+
+export async function deleteFirebaseAuthUserServer(
+  uid: string
+): Promise<{ ok: boolean; reason?: string }> {
+  const serviceToken = await getOptionalServiceAccountToken().catch(() => null);
+  if (!serviceToken) return { ok: false, reason: 'SERVICE_ACCOUNT_NOT_CONFIGURED' };
+  try {
+    const res = await fetch(
+      `https://identitytoolkit.googleapis.com/v1/projects/${encodeURIComponent(
+        FIREBASE_PROJECT_ID
+      )}/accounts:delete`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${serviceToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ localId: uid }),
+      }
+    );
+    if (res.status === 400) {
+      const txt = await res.text().catch(() => '');
+      if (txt.includes('USER_NOT_FOUND')) return { ok: true };
+      return { ok: false, reason: `HTTP_400:${txt.slice(0, 120)}` };
+    }
+    if (!res.ok) {
+      const txt = await res.text().catch(() => '');
+      return { ok: false, reason: `HTTP_${res.status}:${txt.slice(0, 120)}` };
+    }
+    return { ok: true };
+  } catch (err: any) {
+    return { ok: false, reason: err?.message || 'IDENTITY_TOOLKIT_ERROR' };
+  }
+}
+
+export async function getAuthAccountLookupServer(
+  uid: string
+): Promise<{ email?: string; emailVerified: boolean; disabled: boolean } | null> {
+  const serviceToken = await getOptionalServiceAccountToken().catch(() => null);
+  if (!serviceToken) return null;
+  try {
+    const res = await fetch(
+      `https://identitytoolkit.googleapis.com/v1/projects/${encodeURIComponent(
+        FIREBASE_PROJECT_ID
+      )}/accounts:lookup`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${serviceToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ localId: [uid] }),
+      }
+    );
+    if (!res.ok) return null;
+    const json = (await res.json().catch(() => null)) as { users?: Array<Record<string, any>> } | null;
+    const u = json?.users?.[0];
+    if (!u) return null;
+    return {
+      email: typeof u.email === 'string' ? u.email : undefined,
+      emailVerified: u.emailVerified === true,
+      disabled: u.disabled === true,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function assertActiveAccountServer(
+  uid: string,
+  dbToken: string | null,
+  caller?: VerifiedFirebaseUser
+): Promise<{ accountStatus: string; userData: Record<string, any> | null }> {
+  if (!uid || !dbToken) return { accountStatus: 'active', userData: null };
+  let snap;
+  try {
+    snap = await firestoreGetDoc(`users/${encodeURIComponent(uid)}`, dbToken);
+  } catch {
+    return { accountStatus: 'active', userData: null };
+  }
+  if (!snap.exists || !snap.data) {
+    return { accountStatus: 'active', userData: null };
+  }
+  const data = snap.data;
+  const revokedAtMs =
+    typeof data.sessionRevokedAtMs === 'number' ? data.sessionRevokedAtMs : null;
+  if (
+    revokedAtMs &&
+    typeof caller?.authTime === 'number' &&
+    caller.authTime * 1000 < revokedAtMs - 1000
+  ) {
+    throw new TokenAuthError('SESSION_REVOKED', 401);
+  }
+  const status = String(data.account_status || 'active');
+  if (status !== 'active') {
+    throw new TokenAuthError(`ACCOUNT_${status.toUpperCase()}`, 403);
+  }
+  return { accountStatus: status, userData: data };
 }
 
 // Firestore REST Value Encoding / Decoding Helpers

@@ -426,6 +426,7 @@ export function subscribeUserPresence(
     showLastSeen: boolean;
     presencePrivacy: PresencePrivacy;
     exists: boolean;
+    accountUnavailable?: boolean;
   } | null = null;
   let staleTimer: number | null = null;
 
@@ -464,6 +465,10 @@ export function subscribeUserPresence(
   const emitCombined = () => {
     if (dynamicBlocked || viewerContext?.isBlocked) {
       onChange(unknownPresenceState('blocked', 'nobody'));
+      return;
+    }
+    if (fsState?.accountUnavailable) {
+      onChange(unknownPresenceState('unavailable', 'nobody'));
       return;
     }
     if (fsState && !fsState.exists && !rtdbState) {
@@ -570,6 +575,23 @@ export function subscribeUserPresence(
         return;
       }
       const data = snap.data();
+      if (data.account_status && data.account_status !== 'active') {
+        if (staleTimer !== null) {
+          window.clearTimeout(staleTimer);
+          staleTimer = null;
+        }
+        fsState = {
+          exists: false,
+          isOnline: false,
+          inCall: false,
+          lastSeen: null,
+          showLastSeen: false,
+          presencePrivacy: 'nobody',
+          accountUnavailable: true,
+        };
+        emitCombined();
+        return;
+      }
       const lastSeen = typeof data.lastSeen === 'number' ? data.lastSeen : null;
       const isFresh = lastSeen ? Date.now() - lastSeen < PRESENCE_STALE_MS : false;
       const online = Boolean(data.isOnline) && isFresh;
@@ -582,6 +604,7 @@ export function subscribeUserPresence(
         lastSeen,
         showLastSeen,
         presencePrivacy: privacy,
+        accountUnavailable: false,
       };
       if (online && lastSeen) {
         scheduleStaleCheck(lastSeen, showLastSeen, privacy);

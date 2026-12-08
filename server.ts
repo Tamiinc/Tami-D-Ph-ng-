@@ -16,6 +16,10 @@ import { handleVerificationRequest } from './lib/server/verificationHandler.js';
 import { handleGroupsRequest } from './lib/server/groupsHandler.js';
 import { handleVersionRequest } from './lib/server/versionHandler.js';
 import { handleIpLocationRequest } from './lib/server/ipLocationHandler.js';
+import {
+  handleAccountLifecycleRequest,
+  runScheduledAccountDeletions,
+} from './lib/server/accountLifecycleHandler.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -277,6 +281,36 @@ async function startServer() {
     return res.status(result.statusCode).send(result.body);
   });
 
+  // Account Deactivation, Email OTP & 30-Day Permanent Deletion API
+  const mountAccountRoute = (routePath: string, actionHint?: string) => {
+    app.all(routePath, async (req, res) => {
+      const method = req.method.toUpperCase();
+      const result = await handleAccountLifecycleRequest({
+        httpMethod: method,
+        headers: req.headers as Record<string, string | string[] | undefined>,
+        body: method === 'GET' ? null : JSON.stringify(req.body ?? {}),
+        query: req.query as Record<string, string | string[] | undefined>,
+        actionHint,
+      });
+
+      if (result.headers) {
+        for (const [k, v] of Object.entries(result.headers)) {
+          res.setHeader(k, v);
+        }
+      }
+      return res.status(result.statusCode).send(result.body);
+    });
+  };
+
+  mountAccountRoute('/api/account/status', 'status');
+  mountAccountRoute('/api/account/otp/send', 'otp_send');
+  mountAccountRoute('/api/account/deactivate', 'deactivate');
+  mountAccountRoute('/api/account/delete', 'delete');
+  mountAccountRoute('/api/account/reactivate', 'reactivate');
+  mountAccountRoute('/api/account/recover', 'recover');
+  mountAccountRoute('/api/cron/account-deletions', 'cron_delete');
+  mountAccountRoute('/api/account');
+
   // Vercel Cron compatible cleanup endpoint (supports GET & POST with Bearer CRON_SECRET)
   app.all('/api/cron/cleanup-expired', async (req, res) => {
     const result = await handleCleanupExpiredRequest(
@@ -295,6 +329,16 @@ async function startServer() {
     }
     return res.status(result.statusCode).send(result.body);
   });
+
+  if (process.env.FIREBASE_SERVICE_ACCOUNT_JSON?.trim()) {
+    const DELETION_INTERVAL_MS = 15 * 60 * 1000;
+    const timer = setInterval(() => {
+      void runScheduledAccountDeletions('server_interval').catch((err) => {
+        console.warn('[Tami Account Deletion Worker] Scheduled run warning:', err?.message || err);
+      });
+    }, DELETION_INTERVAL_MS);
+    timer.unref?.();
+  }
 
   const distDir = path.resolve(__dirname, 'dist');
   const distIndex = path.join(distDir, 'index.html');

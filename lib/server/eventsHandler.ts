@@ -1,5 +1,6 @@
 import crypto from 'crypto';
 import {
+  assertActiveAccountServer,
   createJsonResponse,
   createRequestId,
   extractBearerToken,
@@ -105,6 +106,14 @@ export async function handleEventsRequest(
         });
       }
 
+      const authorProf = await firestoreGetDoc(
+        `public_profiles/${encodeURIComponent(authorId)}`,
+        dbToken
+      ).catch(() => ({ exists: false, data: null }));
+      if (authorProf.exists && String(authorProf.data?.account_status || 'active') !== 'active') {
+        return createJsonResponse(200, { requestId, events: [] });
+      }
+
       const operator = viewerUid
         ? await getProfileOperatorPermission({ actorUid: viewerUid, targetProfileId: authorId, dbToken })
         : { authorized: false, role: null, profileData: null };
@@ -183,6 +192,7 @@ export async function handleEventsRequest(
 
     const { user, idToken } = await requireAuthenticatedCaller(req.headers);
     const dbToken = await resolveFirestoreBearerToken(idToken);
+    await assertActiveAccountServer(user.uid, dbToken, user);
     let body: Record<string, any> = {};
     try {
       body = parseBody(req.body);
