@@ -59,55 +59,76 @@ function escapeHtml(raw: string): string {
     .replace(/'/g, '&#39;');
 }
 
+const TAMI_EMAIL_LOGO_URL =
+  'https://i.ibb.co/Kjq5TcJG/file-00000000730c81faad11af42bd438366.png';
+
 export function buildAccountOtpEmailContent(msg: EmailDeliveryMessage): {
   subject: string;
   text: string;
   html: string;
 } {
   const greetingName = escapeHtml((msg.accountName || 'Thành viên Tami Chat').trim());
+  const recipientEmailEsc = escapeHtml(msg.to.trim());
   const otpEsc = escapeHtml(msg.otpCode);
   const nowStr = new Date().toLocaleString('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh' });
+  const publicAppUrl = (process.env.APP_URL || '').trim().replace(/\/+$/, '');
+  const logoSrc = escapeHtml(TAMI_EMAIL_LOGO_URL || (publicAppUrl ? `${publicAppUrl}/assets/tami-logo.png` : ''));
 
   let subject = 'Mã xác thực OTP Tami Chat';
   let badgeTitle = 'Xác thực bảo mật tài khoản';
-  let accentColor = '#ea580c';
+  let actionLabel = 'Xác thực tài khoản';
+  let accentColor = '#FF6500';
+  let accentGradient = 'linear-gradient(135deg, #FF6500 0%, #F59E0B 100%)';
+  let otpBorderColor = 'rgba(255, 101, 0, 0.42)';
   let warningText =
-    'Nếu bạn không thực hiện yêu cầu này, hãy đổi mật khẩu ngay và liên hệ hỗ trợ Tami Chat.';
+    'Nếu bạn không thực hiện yêu cầu này, hãy bỏ qua email, đổi mật khẩu ngay lập tức và liên hệ đội ngũ hỗ trợ Tami Chat.';
   let detailBlock = '';
 
   switch (msg.purpose) {
     case 'deactivate':
       subject = '[Tami Chat] Mã OTP xác nhận vô hiệu hóa tài khoản';
       badgeTitle = 'Yêu cầu vô hiệu hóa tài khoản';
-      accentColor = '#d97706';
+      actionLabel = 'Vô hiệu hóa tạm thời';
+      accentColor = '#D97706';
+      accentGradient = 'linear-gradient(135deg, #EA580C 0%, #F59E0B 100%)';
+      otpBorderColor = 'rgba(245, 158, 11, 0.45)';
       detailBlock =
-        'Tài khoản của bạn sẽ tạm thời được ẩn khỏi người dùng khác, đăng xuất khỏi mọi thiết bị và ngừng nhận tin nhắn/cuộc gọi mới. Dữ liệu vẫn được giữ nguyên để bạn kích hoạt lại bất cứ lúc nào (không kích hoạt xóa sau 30 ngày).';
+        'Tài khoản của bạn sẽ tạm thời được ẩn khỏi người dùng khác, tự động đăng xuất khỏi mọi thiết bị và ngừng nhận tin nhắn/cuộc gọi mới. Toàn bộ dữ liệu được giữ nguyên để bạn kích hoạt lại bất cứ lúc nào (không kích hoạt xóa sau 30 ngày).';
       break;
 
     case 'delete_permanent':
       subject = '[Tami Chat - CẢNH BÁO] Mã OTP xác nhận XÓA VĨNH VIỄN tài khoản';
       badgeTitle = 'Cảnh báo xóa vĩnh viễn tài khoản';
-      accentColor = '#dc2626';
+      actionLabel = 'Lên lịch xóa sau 30 ngày';
+      accentColor = '#DC2626';
+      accentGradient = 'linear-gradient(135deg, #DC2626 0%, #EA580C 100%)';
+      otpBorderColor = 'rgba(239, 68, 68, 0.48)';
       detailBlock =
         `Tài khoản của bạn sẽ được lên lịch xóa vĩnh viễn sau 30 ngày${
           msg.scheduledDeletionDateText ? ` (dự kiến hoàn tất: ${msg.scheduledDeletionDateText})` : ''
-        }. Trong 30 ngày này, bạn vẫn có thể đăng nhập và xác thực email để hủy xóa. Sau khi thời hạn kết thúc và quá trình xóa hoàn tất, tài khoản sẽ KHÔNG THỂ khôi phục.`;
+        }. Trong 30 ngày này, bạn vẫn có thể đăng nhập và xác thực email để hủy yêu cầu xóa. Sau khi thời hạn kết thúc và quá trình xóa hoàn tất, tài khoản sẽ KHÔNG THỂ khôi phục.`;
       break;
 
     case 'reactivate':
       subject = '[Tami Chat] Mã OTP kích hoạt lại tài khoản';
       badgeTitle = 'Kích hoạt lại tài khoản';
+      actionLabel = 'Khôi phục trạng thái hoạt động';
       accentColor = '#059669';
+      accentGradient = 'linear-gradient(135deg, #059669 0%, #10B981 100%)';
+      otpBorderColor = 'rgba(16, 185, 129, 0.45)';
       detailBlock =
-        'Xác minh mã OTP bên dưới để đưa tài khoản của bạn trở về trạng thái hoạt động bình thường trên Tami Chat.';
+        'Nhập mã OTP bên dưới để mở khóa và đưa tài khoản của bạn trở về trạng thái hoạt động bình thường trên Tami Chat.';
       break;
 
     case 'recover_delete':
       subject = '[Tami Chat] Mã OTP hủy xóa vĩnh viễn & khôi phục tài khoản';
       badgeTitle = 'Khôi phục tài khoản trong 30 ngày';
+      actionLabel = 'Hủy lịch xóa vĩnh viễn';
       accentColor = '#059669';
+      accentGradient = 'linear-gradient(135deg, #059669 0%, #0EA5E9 100%)';
+      otpBorderColor = 'rgba(16, 185, 129, 0.45)';
       detailBlock =
-        'Xác minh mã OTP bên dưới để hủy lịch xóa vĩnh viễn và khôi phục toàn bộ quyền truy cập vào tài khoản Tami Chat của bạn.';
+        'Nhập mã OTP bên dưới để hủy bỏ hoàn toàn lịch xóa vĩnh viễn và khôi phục quyền truy cập vào tài khoản Tami Chat cùng dữ liệu hiện có của bạn.';
       break;
   }
 
@@ -127,30 +148,139 @@ export function buildAccountOtpEmailContent(msg: EmailDeliveryMessage): {
     'Đội ngũ bảo mật Tami Chat',
   ].join('\n');
 
+  const scheduledRow =
+    msg.purpose === 'delete_permanent' && msg.scheduledDeletionDateText
+      ? `
+        <tr>
+          <td style="padding:8px 0;font-size:12px;color:#94A3B8;border-top:1px solid rgba(255,255,255,0.06);">Xóa vĩnh viễn dự kiến</td>
+          <td align="right" style="padding:8px 0;font-size:12px;font-weight:700;color:#FCA5A5;border-top:1px solid rgba(255,255,255,0.06);">${escapeHtml(msg.scheduledDeletionDateText)}</td>
+        </tr>`
+      : '';
+
   const html = `
 <!DOCTYPE html>
 <html lang="vi">
-<head><meta charset="utf-8" /></head>
-<body style="margin:0;padding:24px;background:#0f1118;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#f8fafc;">
-  <div style="max-width:520px;margin:0 auto;background:#171b26;border:1px solid rgba(255,255,255,0.12);border-radius:20px;overflow:hidden;">
-    <div style="padding:20px 24px;background:linear-gradient(135deg,${accentColor},#f59e0b);color:#ffffff;">
-      <div style="font-size:12px;font-weight:800;letter-spacing:0.08em;text-transform:uppercase;opacity:0.9;">Tami Chat Security</div>
-      <h1 style="margin:6px 0 0;font-size:18px;font-weight:800;">${escapeHtml(badgeTitle)}</h1>
-    </div>
-    <div style="padding:24px;">
-      <p style="margin:0 0 12px;font-size:14px;color:#e2e8f0;">Xin chào <strong>${greetingName}</strong>,</p>
-      <p style="margin:0 0 18px;font-size:13px;line-height:1.6;color:#cbd5e1;">${escapeHtml(detailBlock)}</p>
-      <div style="margin:20px 0;padding:18px;border-radius:16px;background:#0b0d14;border:1px solid rgba(255,255,255,0.12);text-align:center;">
-        <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.12em;color:#94a3b8;margin-bottom:8px;">Mã xác thực OTP (1 lần)</div>
-        <div style="font-size:32px;font-weight:900;letter-spacing:0.28em;color:#ffffff;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;">${otpEsc}</div>
-        <div style="margin-top:8px;font-size:12px;color:#f59e0b;font-weight:600;">Có hiệu lực trong ${msg.expiresInMinutes} phút</div>
-      </div>
-      <p style="margin:0 0 10px;font-size:12px;color:#94a3b8;">Thời điểm yêu cầu: ${escapeHtml(nowStr)} (GMT+7)</p>
-      <p style="margin:0;padding:12px 14px;border-radius:12px;background:rgba(239,68,68,0.12);border:1px solid rgba(239,68,68,0.3);font-size:12px;line-height:1.5;color:#fecaca;">
-        ${escapeHtml(warningText)} Tuyệt đối không chia sẻ mã OTP này với bất kỳ ai.
-      </p>
-    </div>
-  </div>
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="dark" />
+  <title>${escapeHtml(subject)}</title>
+</head>
+<body style="margin:0;padding:0;background-color:#090B10;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#F8FAFC;-webkit-font-smoothing:antialiased;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#090B10;padding:32px 14px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:560px;background-color:#121620;border:1px solid #242B3D;border-radius:24px;overflow:hidden;box-shadow:0 24px 60px rgba(0,0,0,0.55);">
+          
+          <!-- Header with Tami Official Logo -->
+          <tr>
+            <td style="padding:26px 28px 24px;background:${accentGradient};">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+                <tr>
+                  <td valign="middle">
+                    <table role="presentation" cellspacing="0" cellpadding="0" border="0">
+                      <tr>
+                        <td valign="middle" style="padding-right:12px;">
+                          <img src="${logoSrc}" alt="Tami Chat" width="42" height="42" style="display:block;width:42px;height:42px;border-radius:12px;background-color:#0F1118;border:2px solid rgba(255,255,255,0.35);object-fit:cover;" />
+                        </td>
+                        <td valign="middle">
+                          <div style="font-size:18px;font-weight:800;letter-spacing:-0.02em;color:#FFFFFF;line-height:1.2;">Tami Chat</div>
+                          <div style="font-size:11px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;color:rgba(255,255,255,0.88);margin-top:2px;">Account Security</div>
+                        </td>
+                      </tr>
+                    </table>
+                  </td>
+                  <td align="right" valign="middle">
+                    <span style="display:inline-block;padding:6px 12px;border-radius:999px;background-color:rgba(15,17,24,0.32);border:1px solid rgba(255,255,255,0.28);font-size:11px;font-weight:700;color:#FFFFFF;white-space:nowrap;">
+                      OTP 1 lần
+                    </span>
+                  </td>
+                </tr>
+              </table>
+
+              <div style="margin-top:20px;font-size:21px;font-weight:800;line-height:1.3;color:#FFFFFF;">
+                ${escapeHtml(badgeTitle)}
+              </div>
+            </td>
+          </tr>
+
+          <!-- Main Body -->
+          <tr>
+            <td style="padding:28px 28px 24px;">
+              <p style="margin:0 0 12px;font-size:15px;line-height:1.5;color:#F1F5F9;">
+                Xin chào <strong style="color:#FFFFFF;">${greetingName}</strong>,
+              </p>
+              <p style="margin:0 0 22px;font-size:13.5px;line-height:1.65;color:#CBD5E1;">
+                ${escapeHtml(detailBlock)}
+              </p>
+
+              <!-- OTP Code Highlight Box -->
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#0B0E16;border:1.5px solid ${otpBorderColor};border-radius:18px;margin-bottom:22px;">
+                <tr>
+                  <td align="center" style="padding:22px 16px;">
+                    <div style="font-size:11px;font-weight:700;letter-spacing:0.16em;text-transform:uppercase;color:#94A3B8;margin-bottom:10px;">
+                      Mã xác thực OTP của bạn
+                    </div>
+                    <div style="font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:36px;font-weight:900;letter-spacing:10px;padding-left:10px;color:#FFFFFF;line-height:1.15;">
+                      ${otpEsc}
+                    </div>
+                    <div style="margin-top:12px;">
+                      <span style="display:inline-block;padding:5px 12px;border-radius:999px;background-color:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.1);font-size:12px;font-weight:700;color:${accentColor === '#DC2626' ? '#FCA5A5' : '#FCD34D'};">
+                        Có hiệu lực trong ${msg.expiresInMinutes} phút · Chỉ dùng 1 lần
+                      </span>
+                    </div>
+                  </td>
+                </tr>
+              </table>
+
+              <!-- Structured Request Metadata -->
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#161B28;border:1px solid #242B3D;border-radius:14px;padding:12px 16px;margin-bottom:20px;">
+                <tr>
+                  <td style="padding:8px 0;font-size:12px;color:#94A3B8;">Thao tác</td>
+                  <td align="right" style="padding:8px 0;font-size:12px;font-weight:700;color:#F8FAFC;">${escapeHtml(actionLabel)}</td>
+                </tr>
+                <tr>
+                  <td style="padding:8px 0;font-size:12px;color:#94A3B8;border-top:1px solid rgba(255,255,255,0.06);">Email tài khoản</td>
+                  <td align="right" style="padding:8px 0;font-size:12px;font-weight:600;color:#E2E8F0;border-top:1px solid rgba(255,255,255,0.06);">${recipientEmailEsc}</td>
+                </tr>
+                <tr>
+                  <td style="padding:8px 0;font-size:12px;color:#94A3B8;border-top:1px solid rgba(255,255,255,0.06);">Thời điểm yêu cầu</td>
+                  <td align="right" style="padding:8px 0;font-size:12px;color:#CBD5E1;border-top:1px solid rgba(255,255,255,0.06);">${escapeHtml(nowStr)} (GMT+7)</td>
+                </tr>${scheduledRow}
+              </table>
+
+              <!-- Security Notice -->
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:rgba(239,68,68,0.10);border:1px solid rgba(239,68,68,0.28);border-radius:14px;">
+                <tr>
+                  <td style="padding:13px 15px;font-size:12px;line-height:1.55;color:#FECACA;">
+                    <strong style="color:#FCA5A5;">Lưu ý bảo mật:</strong> ${escapeHtml(warningText)} Tuyệt đối không chia sẻ mã OTP này với bất kỳ ai, kể cả nhân viên hỗ trợ.
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- Footer -->
+          <tr>
+            <td style="padding:18px 28px 24px;border-top:1px solid #202737;background-color:#0E121B;">
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">
+                <tr>
+                  <td valign="middle" style="font-size:11.5px;line-height:1.5;color:#64748B;">
+                    Email tự động từ hệ thống bảo mật <strong style="color:#94A3B8;">Tami Chat™</strong>.<br />
+                    Vui lòng không trả lời trực tiếp email này.
+                  </td>
+                  <td align="right" valign="middle">
+                    <img src="${logoSrc}" alt="Tami" width="24" height="24" style="display:inline-block;width:24px;height:24px;border-radius:7px;opacity:0.8;" />
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+        </table>
+      </td>
+    </tr>
+  </table>
 </body>
 </html>`.trim();
 
