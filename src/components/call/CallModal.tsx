@@ -44,6 +44,11 @@ import {
   type CallStatus,
 } from '@/src/lib/firebase/callService';
 import { sendFirestoreMessage } from '@/src/lib/firebase/chatService';
+import { callSignalingClient } from '@/src/lib/call/signalingClient';
+import {
+  WebRtcCallSession,
+  type WebRtcRouteKind,
+} from '@/src/lib/call/webrtcManager';
 import {
   startRoomNetworkMonitor,
   type CallNetworkHealth,
@@ -58,7 +63,6 @@ import { useLanguage } from '@/src/context/LanguageContext';
 
 const RING_TIMEOUT_MS = CALL_RING_TIMEOUT_MS; // 120,000 ms (2 minutes)
 const RING_TIMEOUT_SEC = Math.round(RING_TIMEOUT_MS / 1000);
-const SERVER_UNAVAILABLE_CONFIRM_DELAY_MS = 1400;
 
 type PipCorner = 'top-right' | 'bottom-right' | 'top-left' | 'bottom-left';
 type CameraPermissionState = 'idle' | 'requesting' | 'granted' | 'denied' | 'unavailable';
@@ -202,9 +206,12 @@ export function CallModal({ call, onClose, diagnosticOverride }: CallModalProps)
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
   const [autoplayBlocked, setAutoplayBlocked] = useState(false);
   const [isMinimized, setIsMinimized] = useState(false);
+  const [webrtcRemoteHasVideo, setWebrtcRemoteHasVideo] = useState(false);
+  const [webrtcRoute, setWebrtcRoute] = useState<WebRtcRouteKind>('checking');
 
   const modalRootRef = useRef<HTMLDivElement | null>(null);
   const roomRef = useRef<Room | null>(null);
+  const webrtcRef = useRef<WebRtcCallSession | null>(null);
   const networkCleanupRef = useRef<(() => void) | null>(null);
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
   const localPreviewStreamRef = useRef<MediaStream | null>(null);
@@ -218,11 +225,12 @@ export function CallModal({ call, onClose, diagnosticOverride }: CallModalProps)
         ? call.createdAt
         : Date.now()
   );
-  const hasConnectedLiveKitRef = useRef(false);
-  const acceptedLocallyRef = useRef(false);
+  const hasConnectedMediaRef = useRef(false);
+  const acceptedLocallyRef = useRef(call.status === 'accepted');
   const isTerminatedOrUnmountedRef = useRef(false);
   const historyRecordedRef = useRef(false);
   const callEventSentRef = useRef(false);
+  const terminalCuePlayedRef = useRef(false);
   const micMutedRef = useRef(micMuted);
   const camOffRef = useRef(camOff);
   const facingModeRef = useRef(facingMode);
@@ -313,6 +321,12 @@ export function CallModal({ call, onClose, diagnosticOverride }: CallModalProps)
       networkCleanupRef.current();
       networkCleanupRef.current = null;
     }
+    if (webrtcRef.current) {
+      try {
+        webrtcRef.current.cleanup();
+      } catch {}
+      webrtcRef.current = null;
+    }
     const activeRoom = roomRef.current;
     if (activeRoom) {
       try {
@@ -401,11 +415,12 @@ export function CallModal({ call, onClose, diagnosticOverride }: CallModalProps)
   // Reset per-call state when call ID changes
   useEffect(() => {
     if (diagnosticOverride?.skipSideEffects) return;
-    hasConnectedLiveKitRef.current = false;
-    acceptedLocallyRef.current = false;
+    hasConnectedMediaRef.current = false;
+    acceptedLocallyRef.current = call.status === 'accepted';
     isTerminatedOrUnmountedRef.current = false;
     historyRecordedRef.current = false;
     callEventSentRef.current = false;
+    terminalCuePlayedRef.current = false;
     connectedStartedRef.current = null;
     ringStartedAtRef.current =
       typeof call.createdAtMs === 'number'
@@ -417,17 +432,32 @@ export function CallModal({ call, onClose, diagnosticOverride }: CallModalProps)
     setAcceptedOnOtherDevice(false);
     setCameraError(null);
     setErrorBanner(null);
+    setWebrtcRemoteHasVideo(false);
+    setWebrtcRoute('checking');
     setNetworkState({ health: 'good', affectedTarget: null, metrics: null });
     setCallState(call);
     setCamOff(!call.isVideo);
-  }, [call.id, call.isVideo, diagnosticOverride?.skipSideEffects]);
+
+    void callSignalingClient.joinCall(call.id);
+    if (!isCaller && call.status === 'accepted') {
+      acceptedLocallyRef.current = true;
+      void callSignalingClient.acceptCall(call.id);
+      void updateCallStatus(call.id, 'connecting', { acceptedAtMs: Date.now() });
+    }
+  }, [call.id, call.isVideo, isCaller, diagnosticOverride?.skipSideEffects]);
 
   // Request camera permission explicitly BEFORE rendering video feed for video calls
   useEffect(() => {
     if (diagnosticOverride?.skipSideEffects) return;
     if (!call.isVideo || camOff) return;
-    if (hasConnectedLiveKitRef.current || roomRef.current) return;
-    if (isCaller || acceptedLocallyRef.current || status === 'connecting' || status === 'connected') {
+    if (hasConnectedMediaRef.current || roomRef.current || webrtcRef.current) return;
+    if (
+      isCaller ||
+      acceptedLocallyRef.current ||
+      status === 'accepted' ||
+      status === 'connecting' ||
+      status === 'connected'
+    ) {
       void requestLocalCameraPreview(facingModeRef.current);
     }
   }, [
@@ -545,15 +575,17 @@ export function CallModal({ call, onClose, diagnosticOverride }: CallModalProps)
     [pushToast, selectedAudioOutputId]
   );
 
-  // Subscribe to real-time call status updates in Firestore
+  // Subscribe to real-time call status updates in Firestore AND instant Socket.IO events
   useEffect(() => {
     if (diagnosticOverride?.skipSideEffects) return;
-    const unsub = subscribeCallSession(call.id, (updated) => {
+    const unsubFirestore = subscribeCallSession(call.id, (updated) => {
       if (!updated) return;
       if (
         !isCaller &&
         !acceptedLocallyRef.current &&
-        (updated.status === 'connecting' || updated.status === 'connected')
+        (updated.status === 'accepted' ||
+          updated.status === 'connecting' ||
+          updated.status === 'connected')
       ) {
         isTerminatedOrUnmountedRef.current = true;
         callAudioManager.stopAll();
@@ -564,9 +596,74 @@ export function CallModal({ call, onClose, diagnosticOverride }: CallModalProps)
         }, 1800);
         return;
       }
-      setCallState(updated);
+      setCallState((prev) => ({ ...prev, ...updated }));
     });
-    return () => unsub();
+
+    const unsubRinging = callSignalingClient.on('call:ringing', (evt) => {
+      if (evt.callId !== call.id) return;
+      setCalleeOfflineHint(false);
+      setCallState((prev) =>
+        prev.status === 'initiating' || prev.status === 'unavailable'
+          ? { ...prev, status: 'ringing', ringingAtMs: evt.ringingAtMs }
+          : prev
+      );
+    });
+
+    const unsubAccepted = callSignalingClient.on('call:accepted', (evt) => {
+      if (evt.callId !== call.id) return;
+      if (!isCaller && !acceptedLocallyRef.current) {
+        isTerminatedOrUnmountedRef.current = true;
+        callAudioManager.stopAll();
+        setAcceptedOnOtherDevice(true);
+        window.setTimeout(() => onClose(), 1800);
+        return;
+      }
+      setCallState((prev) =>
+        prev.status === 'connected'
+          ? prev
+          : { ...prev, status: 'connecting', acceptedAtMs: evt.acceptedAtMs }
+      );
+    });
+
+    const unsubRejected = callSignalingClient.on('call:rejected', (evt) => {
+      if (evt.callId !== call.id) return;
+      setCallState((prev) => ({ ...prev, status: 'rejected', endedAtMs: evt.endedAtMs }));
+    });
+
+    const unsubCancelled = callSignalingClient.on('call:cancelled', (evt) => {
+      if (evt.callId !== call.id) return;
+      setCallState((prev) => ({ ...prev, status: 'missed', endedAtMs: evt.endedAtMs }));
+    });
+
+    const unsubEnded = callSignalingClient.on('call:ended', (evt) => {
+      if (evt.callId !== call.id) return;
+      setCallState((prev) => ({
+        ...prev,
+        status: evt.status || 'ended',
+        endedAtMs: evt.endedAtMs,
+        durationSeconds: evt.durationSeconds ?? prev.durationSeconds,
+      }));
+    });
+
+    const unsubState = callSignalingClient.on('call:state', (evt) => {
+      if (evt.callId !== call.id) return;
+      setCallState((prev) => ({
+        ...prev,
+        status: evt.status,
+        connectedAtMs: evt.connectedAtMs ?? prev.connectedAtMs,
+        failureReason: evt.failureReason ?? prev.failureReason,
+      }));
+    });
+
+    return () => {
+      unsubFirestore();
+      unsubRinging();
+      unsubAccepted();
+      unsubRejected();
+      unsubCancelled();
+      unsubEnded();
+      unsubState();
+    };
   }, [call.id, isCaller, onClose, diagnosticOverride?.skipSideEffects]);
 
   // Listen for autoplay block warnings from CallAudioManager
@@ -581,30 +678,57 @@ export function CallModal({ call, onClose, diagnosticOverride }: CallModalProps)
     };
   }, [diagnosticOverride?.skipSideEffects]);
 
-  // Strict Call State Audio Matrix (zero stutter, single continuous waiting stream)
+  // Strict Call State Audio Matrix + 6 distinct status cues (zero overlap, immediate stop on transition)
   useEffect(() => {
     if (diagnosticOverride?.skipSideEffects) return;
 
     if (isCaller) {
-      // Caller side: seamless waiting chime plays continuously during initiating, ringing, and unavailable
       if (status === 'initiating' || status === 'ringing' || status === 'unavailable') {
         callAudioManager.playCallerWaitingChime();
         return;
       }
-
-      if (status === 'busy') {
+      if (status === 'busy' && !terminalCuePlayedRef.current) {
+        terminalCuePlayedRef.current = true;
         callAudioManager.playBusyTone();
         return;
       }
-
-      // ANSWERED (`connecting`, `connected`, `reconnecting`) or TERMINAL (`ended`, `rejected`, `missed`, `failed`)
+      if (status === 'rejected' && !terminalCuePlayedRef.current) {
+        terminalCuePlayedRef.current = true;
+        callAudioManager.playRejectedTone();
+        return;
+      }
+      if (status === 'missed' && !terminalCuePlayedRef.current) {
+        terminalCuePlayedRef.current = true;
+        callAudioManager.playMissedTone();
+        return;
+      }
+      if (status === 'failed' && !terminalCuePlayedRef.current) {
+        terminalCuePlayedRef.current = true;
+        callAudioManager.playFailedTone();
+        return;
+      }
+      if (status === 'ended' && !terminalCuePlayedRef.current) {
+        terminalCuePlayedRef.current = true;
+        callAudioManager.playEndedTone();
+        return;
+      }
       callAudioManager.stopAll();
       return;
     }
 
-    // Callee side: ringtone plays when receiving an invitation until accepted or rejected
+    // Callee side: ringtone + vibration loop while awaiting answer
     if (status === 'ringing' || status === 'initiating' || status === 'unavailable') {
-      callAudioManager.playIncomingRing();
+      void callAudioManager.playIncomingRing();
+      return;
+    }
+    if (status === 'ended' && !terminalCuePlayedRef.current) {
+      terminalCuePlayedRef.current = true;
+      callAudioManager.playEndedTone();
+      return;
+    }
+    if (status === 'failed' && !terminalCuePlayedRef.current) {
+      terminalCuePlayedRef.current = true;
+      callAudioManager.playFailedTone();
       return;
     }
 
@@ -680,18 +804,136 @@ export function CallModal({ call, onClose, diagnosticOverride }: CallModalProps)
     }
   }, []);
 
-  // Connect to LiveKit Cloud when caller or accepting callee transitions to `connecting`/`connected`
+  // Connect to Real WebRTC 1-1 Peer Engine OR LiveKit SFU (for group calls)
   useEffect(() => {
     if (diagnosticOverride?.skipSideEffects) return;
     if (!isCaller && !acceptedLocallyRef.current) return;
     if (
-      (status !== 'connecting' && status !== 'connected') ||
-      hasConnectedLiveKitRef.current ||
+      (status !== 'accepted' && status !== 'connecting' && status !== 'connected') ||
+      hasConnectedMediaRef.current ||
       isTerminatedOrUnmountedRef.current
     ) {
       return;
     }
-    hasConnectedLiveKitRef.current = true;
+    hasConnectedMediaRef.current = true;
+
+    const useLiveKitSfu =
+      callState.signalingMode === 'livekit' ||
+      Boolean(call.isGroup && callState.signalingMode !== 'webrtc');
+
+    if (!useLiveKitSfu) {
+      // Native 1-1 WebRTC + Socket.IO + coturn TURN Engine
+      stopLocalPreviewStream();
+      const rtc = new WebRtcCallSession({
+        callId: callState.id,
+        localUid: currentUser.id,
+        peerUid: peerId,
+        isCaller,
+        facingMode: facingModeRef.current,
+        callbacks: {
+          onLocalStream: (stream) => {
+            if (isTerminatedOrUnmountedRef.current) return;
+            if (localVideoRef.current) {
+              localVideoRef.current.srcObject = stream;
+              void localVideoRef.current.play().catch(() => {});
+            }
+            const hasVideoTrack = stream.getVideoTracks().some((t) => t.readyState === 'live' && t.enabled);
+            if (hasVideoTrack) {
+              setCameraPermissionState('granted');
+              setCameraError(null);
+            }
+          },
+          onRemoteStream: (stream) => {
+            if (isTerminatedOrUnmountedRef.current) return;
+            if (remoteVideoRef.current) {
+              remoteVideoRef.current.srcObject = stream;
+              void remoteVideoRef.current.play().catch(() => {});
+            }
+            if (remoteAudioContainerRef.current) {
+              clearRemoteAudioElements();
+              const audioEl = document.createElement('audio');
+              audioEl.autoplay = true;
+              audioEl.muted = false;
+              audioEl.volume = speakerOnRef.current ? 1.0 : 0.4;
+              audioEl.srcObject = stream;
+              remoteAudioContainerRef.current.appendChild(audioEl);
+              void audioEl.play().catch(() => {
+                setAutoplayBlocked(true);
+              });
+              void syncAudioRouting(speakerOnRef.current);
+            }
+            setWebrtcRemoteHasVideo(
+              stream.getVideoTracks().some((t) => t.readyState === 'live' && !t.muted && t.enabled)
+            );
+          },
+          onRemoteTrackMuteChange: (hasLiveVideo) => {
+            setWebrtcRemoteHasVideo(hasLiveVideo);
+          },
+          onIceConnectionStateChange: (iceState) => {
+            if (isTerminatedOrUnmountedRef.current) return;
+            if (iceState === 'connected' || iceState === 'completed') {
+              if (!connectedStartedRef.current) {
+                connectedStartedRef.current = Date.now();
+              }
+              setNetworkState((prev) => ({ ...prev, health: 'good', affectedTarget: null }));
+              callSignalingClient.sendCallState(call.id, 'connected', {
+                connectedAtMs: connectedStartedRef.current,
+              });
+              void updateCallStatus(call.id, 'connected', {
+                connectedAtMs: connectedStartedRef.current,
+              });
+              void refreshAudioOutputs();
+              void syncAudioRouting(speakerOnRef.current);
+            } else if (iceState === 'disconnected') {
+              setNetworkState((prev) => ({ ...prev, health: 'reconnecting', affectedTarget: 'remote' }));
+              callSignalingClient.sendCallState(call.id, 'reconnecting');
+              void updateCallStatus(call.id, 'reconnecting');
+            }
+          },
+          onConnectionStateChange: (connState) => {
+            if (isTerminatedOrUnmountedRef.current) return;
+            if (connState === 'connected') {
+              if (!connectedStartedRef.current) {
+                connectedStartedRef.current = Date.now();
+              }
+              callSignalingClient.sendCallState(call.id, 'connected', {
+                connectedAtMs: connectedStartedRef.current,
+              });
+              void updateCallStatus(call.id, 'connected', {
+                connectedAtMs: connectedStartedRef.current,
+              });
+            }
+          },
+          onNetworkMetrics: (res, route) => {
+            setNetworkState(res);
+            setWebrtcRoute(route);
+          },
+          onError: (msg, fatal) => {
+            if (isTerminatedOrUnmountedRef.current) return;
+            setErrorBanner(msg);
+            if (!msg.includes('Camera')) {
+              // Keep call alive in audio-only if camera failed
+            } else {
+              setCamOff(true);
+              setCameraError(msg);
+            }
+            if (fatal) {
+              callSignalingClient.sendCallState(call.id, 'failed', { failureReason: msg });
+              void updateCallStatus(call.id, 'failed', {
+                endedAtMs: Date.now(),
+                failureReason: msg,
+              });
+            }
+          },
+        },
+      });
+      webrtcRef.current = rtc;
+      void rtc.start({
+        initialVideo: Boolean(call.isVideo && !camOffRef.current),
+        initialMicMuted: micMutedRef.current,
+      });
+      return;
+    }
 
     async function connectToLiveKitRoom() {
       try {
@@ -812,7 +1054,6 @@ export function CallModal({ call, onClose, diagnosticOverride }: CallModalProps)
         }
 
         if (!camOffRef.current) {
-          // Release pre-connect preview stream cleanly BEFORE LiveKit opens hardware camera
           stopLocalPreviewStream();
           try {
             await room.localParticipant.setCameraEnabled(true);
@@ -838,7 +1079,7 @@ export function CallModal({ call, onClose, diagnosticOverride }: CallModalProps)
         console.error('[LiveKit Connect Error]:', err);
         const msg = err?.message || '';
         const friendly = msg.includes('LIVEKIT_NOT_CONFIGURED')
-          ? 'Máy chủ chưa cấu hình kết nối cuộc gọi LiveKit.'
+          ? 'Máy chủ chưa cấu hình kết nối cuộc gọi nhóm LiveKit.'
           : msg.includes('CALL_ALREADY_ENDED')
             ? 'Cuộc gọi này đã kết thúc trước đó.'
             : msg.includes('UNAUTHORIZED') || msg.includes('FORBIDDEN')
@@ -854,9 +1095,15 @@ export function CallModal({ call, onClose, diagnosticOverride }: CallModalProps)
     status,
     isCaller,
     call.id,
+    call.isGroup,
+    call.isVideo,
+    peerId,
     callState.id,
     callState.roomName,
+    callState.signalingMode,
+    currentUser.id,
     currentUser.name,
+    clearRemoteAudioElements,
     disconnectRoomAndTracks,
     refreshAudioOutputs,
     stopLocalPreviewStream,
@@ -870,6 +1117,14 @@ export function CallModal({ call, onClose, diagnosticOverride }: CallModalProps)
     if (camOff) return;
     const el = localVideoRef.current;
     if (!el) return;
+    if (webrtcRef.current) {
+      const s = webrtcRef.current.getLocalStream();
+      if (el.srcObject !== s) {
+        el.srcObject = s;
+        void el.play().catch(() => {});
+      }
+      return;
+    }
     const room = roomRef.current;
     if (room) {
       const camPub = room.localParticipant.getTrackPublication(Track.Source.Camera);
@@ -882,7 +1137,7 @@ export function CallModal({ call, onClose, diagnosticOverride }: CallModalProps)
       el.srcObject = localPreviewStreamRef.current;
       void el.play().catch(() => {});
     }
-  }, [camOff, status, pipCorner, isMinimized, remoteParticipants.length]);
+  }, [camOff, status, pipCorner, isMinimized, remoteParticipants.length, webrtcRemoteHasVideo]);
 
   const persistHistoryOnce = (finalStatus: CallStatus, eventStatusOverride?: string) => {
     if (diagnosticOverride?.skipSideEffects) return;
@@ -946,9 +1201,6 @@ export function CallModal({ call, onClose, diagnosticOverride }: CallModalProps)
 
     isTerminatedOrUnmountedRef.current = true;
     setNetworkState((prev) => ({ ...prev, health: 'ended' }));
-    if (status !== 'busy') {
-      callAudioManager.stopAll();
-    }
     disconnectRoomAndTracks();
     persistHistoryOnce(status);
   }, [status, disconnectRoomAndTracks, diagnosticOverride?.skipSideEffects]);
@@ -970,15 +1222,18 @@ export function CallModal({ call, onClose, diagnosticOverride }: CallModalProps)
       if (call.isVideo && !camOff) {
         void requestLocalCameraPreview(facingModeRef.current);
       }
-      await updateCallStatus(call.id, 'connecting');
+      void callSignalingClient.acceptCall(call.id);
+      await updateCallStatus(call.id, 'connecting', { acceptedAtMs: Date.now() });
     }
   };
 
   const handleRejectIncoming = async () => {
     isTerminatedOrUnmountedRef.current = true;
+    terminalCuePlayedRef.current = true;
     callAudioManager.stopAll();
     disconnectRoomAndTracks();
     if (!diagnosticOverride?.skipSideEffects) {
+      callSignalingClient.rejectCall(call.id, 'rejected_by_callee');
       await updateCallStatus(call.id, 'rejected', { endedAtMs: Date.now() });
     }
     onClose();
@@ -986,6 +1241,7 @@ export function CallModal({ call, onClose, diagnosticOverride }: CallModalProps)
 
   const handleEndCall = async () => {
     isTerminatedOrUnmountedRef.current = true;
+    terminalCuePlayedRef.current = true;
     callAudioManager.stopAll();
     disconnectRoomAndTracks();
     const isPreConnect =
@@ -993,6 +1249,11 @@ export function CallModal({ call, onClose, diagnosticOverride }: CallModalProps)
     const cancelledByCaller = isCaller && isPreConnect;
     const nextStatus: CallStatus = isPreConnect ? 'missed' : 'ended';
     if (!diagnosticOverride?.skipSideEffects) {
+      if (cancelledByCaller) {
+        callSignalingClient.cancelCall(call.id);
+      } else {
+        callSignalingClient.endCall(call.id, durationSec, nextStatus);
+      }
       persistHistoryOnce(nextStatus, cancelledByCaller ? 'cancelled' : undefined);
       await updateCallStatus(call.id, nextStatus, {
         endedAtMs: Date.now(),
@@ -1004,6 +1265,15 @@ export function CallModal({ call, onClose, diagnosticOverride }: CallModalProps)
 
   const toggleMic = async () => {
     const nextMuted = !micMuted;
+    if (webrtcRef.current) {
+      const ok = await webrtcRef.current.setMicrophoneEnabled(!nextMuted);
+      if (ok) {
+        setMicMuted(nextMuted);
+      } else {
+        pushToast('Không thể thay đổi trạng thái micro.', 'warning');
+      }
+      return;
+    }
     const room = roomRef.current;
     if (!room) {
       setMicMuted(nextMuted);
@@ -1041,6 +1311,39 @@ export function CallModal({ call, onClose, diagnosticOverride }: CallModalProps)
 
   const toggleCam = async () => {
     const nextOff = !camOff;
+    if (webrtcRef.current) {
+      if (nextOff) {
+        setCamOff(true);
+        setCameraError(null);
+        await webrtcRef.current.setCameraEnabled(false);
+        if (localVideoRef.current) localVideoRef.current.srcObject = null;
+        return;
+      }
+      setCamOff(false);
+      try {
+        const ok = await webrtcRef.current.setCameraEnabled(true);
+        if (ok) {
+          setCameraPermissionState('granted');
+          setCameraError(null);
+        } else {
+          setCamOff(true);
+          setCameraPermissionState('denied');
+          setCameraError('Không thể bật camera. Kiểm tra quyền truy cập thiết bị.');
+        }
+      } catch (camErr: any) {
+        setCamOff(true);
+        const name = String(camErr?.name || '');
+        const msg =
+          name === 'NotAllowedError'
+            ? 'Bạn chưa cấp quyền Camera. Hãy cho phép quyền trong trình duyệt.'
+            : 'Không thể bật camera. Kiểm tra quyền truy cập thiết bị.';
+        setCameraPermissionState(name === 'NotAllowedError' ? 'denied' : 'unavailable');
+        setCameraError(msg);
+        pushToast(msg, 'warning');
+      }
+      return;
+    }
+
     const room = roomRef.current;
 
     if (nextOff) {
@@ -1063,7 +1366,6 @@ export function CallModal({ call, onClose, diagnosticOverride }: CallModalProps)
       return;
     }
 
-    // Turning Camera ON -> request real camera permission first
     setCamOff(false);
     if (!room) {
       await requestLocalCameraPreview(facingModeRef.current);
@@ -1094,6 +1396,17 @@ export function CallModal({ call, onClose, diagnosticOverride }: CallModalProps)
 
   const handleRetryCameraPermission = async () => {
     setCamOff(false);
+    if (webrtcRef.current) {
+      try {
+        const ok = await webrtcRef.current.setCameraEnabled(true);
+        setCameraPermissionState(ok ? 'granted' : 'denied');
+        if (ok) setCameraError(null);
+      } catch {
+        setCamOff(true);
+        setCameraPermissionState('denied');
+      }
+      return;
+    }
     const room = roomRef.current;
     if (!room) {
       await requestLocalCameraPreview(facingModeRef.current);
@@ -1116,6 +1429,19 @@ export function CallModal({ call, onClose, diagnosticOverride }: CallModalProps)
   const handleSwitchCamera = async () => {
     if (camOff) return;
     const nextMode = facingMode === 'user' ? 'environment' : 'user';
+    if (webrtcRef.current) {
+      try {
+        const ok = await webrtcRef.current.switchCamera(nextMode);
+        if (ok) {
+          setFacingMode(nextMode);
+        } else {
+          pushToast('Thiết bị không hỗ trợ chuyển camera trước/sau.', 'warning');
+        }
+      } catch {
+        pushToast('Thiết bị không hỗ trợ chuyển camera trước/sau.', 'warning');
+      }
+      return;
+    }
     const room = roomRef.current;
     if (!room) {
       const stream = await requestLocalCameraPreview(nextMode);
@@ -1136,8 +1462,18 @@ export function CallModal({ call, onClose, diagnosticOverride }: CallModalProps)
   };
 
   const handleToggleScreenShare = async () => {
-    const room = roomRef.current;
     setMoreMenuOpen(false);
+    if (webrtcRef.current) {
+      try {
+        const next = !screenSharing;
+        const ok = await webrtcRef.current.setScreenShareEnabled(next);
+        if (ok) setScreenSharing(next);
+      } catch {
+        pushToast('Trình duyệt không hỗ trợ hoặc đã hủy chia sẻ màn hình.', 'warning');
+      }
+      return;
+    }
+    const room = roomRef.current;
     if (!room) {
       pushToast('Chỉ có thể chia sẻ màn hình sau khi cuộc gọi đã kết nối.', 'info');
       return;
@@ -1189,7 +1525,10 @@ export function CallModal({ call, onClose, diagnosticOverride }: CallModalProps)
   const isWaitingPhase =
     status === 'initiating' || status === 'ringing' || status === 'unavailable';
   const isActiveCall =
-    status === 'connecting' || status === 'connected' || status === 'reconnecting';
+    status === 'accepted' ||
+    status === 'connecting' ||
+    status === 'connected' ||
+    status === 'reconnecting';
   const showWeakNetworkWarning =
     isActiveCall &&
     !isTerminal &&
@@ -1212,11 +1551,12 @@ export function CallModal({ call, onClose, diagnosticOverride }: CallModalProps)
     diagnosticOverride?.remoteCamActive ??
     Boolean(
       !isTerminal &&
-        remoteParticipants.some((p) =>
-          Array.from(p.videoTrackPublications.values()).some(
-            (pub) => pub.isSubscribed && !pub.isMuted
-          )
-        )
+        (webrtcRemoteHasVideo ||
+          remoteParticipants.some((p) =>
+            Array.from(p.videoTrackPublications.values()).some(
+              (pub) => pub.isSubscribed && !pub.isMuted
+            )
+          ))
     );
 
   const hasLocalVideoLive =
@@ -1226,10 +1566,16 @@ export function CallModal({ call, onClose, diagnosticOverride }: CallModalProps)
     call.isVideo || !camOff || hasRemoteVideo || hasRemoteScreenShare || diagnosticOverride?.localCamActive
   );
 
-  // Fullscreen background local preview whenever in video mode and remote stream is not visible yet;
-  // Once remote video arrives, local preview seamlessly docks into the corner PiP.
   const localAsBackground = hasLocalVideoLive && !hasRemoteVideo && !diagnosticOverride?.remoteCamActive;
   const showLocalPip = hasLocalVideoLive && !localAsBackground;
+
+  const transportLabel = (() => {
+    if (status !== 'connected' && status !== 'reconnecting') return null;
+    if (callState.signalingMode === 'livekit') return 'LiveKit SFU';
+    if (webrtcRoute === 'turn_relay') return 'TURN Relay';
+    if (webrtcRoute === 'p2p_srflx' || webrtcRoute === 'p2p_host') return 'WebRTC P2P';
+    return 'WebRTC';
+  })();
 
   const statusText = (() => {
     if (acceptedOnOtherDevice) {
@@ -1245,6 +1591,7 @@ export function CallModal({ call, onClose, diagnosticOverride }: CallModalProps)
           return calleeOfflineHint ? dict.calls.ringingOffline : dict.calls.ringing;
         }
         return call.isVideo ? dict.calls.incomingVideo : dict.calls.incomingVoice;
+      case 'accepted':
       case 'connecting':
         return dict.calls.connecting;
       case 'connected':
@@ -1609,10 +1956,13 @@ export function CallModal({ call, onClose, diagnosticOverride }: CallModalProps)
                 </p>
 
                 {!isTerminal && (
-                  <p className="pt-1 text-xs font-medium text-white/85 drop-shadow-sm">
+                  <p className="pt-1 text-xs font-medium text-white/85 drop-shadow-sm tabular-nums">
                     {speakerOn
                       ? dict.calls.speakerOnLabel || 'Đang bật loa ngoài'
                       : dict.calls.speakerOffLabel || 'Đang dùng loa thoại'}
+                    {transportLabel
+                      ? ` · ${transportLabel}${networkState.metrics?.rttMs ? ` · ${networkState.metrics.rttMs}ms` : ''}`
+                      : ''}
                   </p>
                 )}
               </div>

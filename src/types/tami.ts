@@ -674,6 +674,7 @@ export interface ChatConversation {
 export type CallStatus =
   | 'initiating'
   | 'ringing'
+  | 'accepted'
   | 'unavailable'
   | 'connecting'
   | 'connected'
@@ -683,6 +684,8 @@ export type CallStatus =
   | 'busy'
   | 'ended'
   | 'failed';
+
+export type CallSignalingTransport = 'webrtc' | 'livekit';
 
 export interface CallSession {
   id: string;
@@ -698,14 +701,26 @@ export interface CallSession {
   isGroup?: boolean;
   isVideo: boolean;
   status: CallStatus;
+  signalingMode?: CallSignalingTransport;
   createdAt?: any;
   createdAtMs?: number;
   deliveredAtMs?: number;
   ringingAtMs?: number;
+  acceptedAtMs?: number;
   connectedAtMs?: number;
   endedAtMs?: number;
   durationSeconds?: number;
   failureReason?: string;
+}
+
+export type CallRingtonePresetId = 'rooftop' | 'classic' | 'chime' | 'amber' | 'custom';
+
+export interface CallRingtoneSettings {
+  selectedRingtoneId: CallRingtonePresetId;
+  customRingtoneName?: string | null;
+  volume: number; // 0.0 - 1.0
+  vibrationEnabled: boolean;
+  incomingSoundEnabled: boolean;
 }
 
 export interface CallHistoryItem {

@@ -1222,7 +1222,7 @@ service cloud.firestore {
       }
     }
 
-    // Active LiveKit call signaling (strict member access; callerId & participantIds immutable)
+    // Active call state & metadata (strict member access; callerId & participantIds immutable)
     match /active_calls/{callId} {
       function isCallMember(data) {
         return isAuthenticated() && (
@@ -1248,10 +1248,12 @@ service cloud.firestore {
                     && request.resource.data.status in ['initiating', 'ringing', 'unavailable', 'busy']
                     && request.resource.data.isGroup is bool
                     && request.resource.data.isVideo is bool
+                    && (!('signalingMode' in request.resource.data) || request.resource.data.signalingMode in ['webrtc', 'livekit'])
                     && request.resource.data.keys().hasOnly([
                       'roomName', 'conversationId', 'callerId', 'callerName', 'callerAvatar',
                       'calleeId', 'calleeName', 'calleeAvatar', 'participantIds', 'isGroup',
-                      'isVideo', 'status', 'createdAt', 'createdAtMs'
+                      'isVideo', 'status', 'signalingMode', 'createdAt', 'createdAtMs',
+                      'ringingAtMs', 'deliveredAtMs'
                     ]);
 
       allow update: if isCallMember(resource.data)
@@ -1263,16 +1265,41 @@ service cloud.firestore {
                     && request.resource.data.get('conversationId', null) == resource.data.get('conversationId', null)
                     && request.resource.data.get('isGroup', false) == resource.data.get('isGroup', false)
                     && request.resource.data.get('isVideo', false) == resource.data.get('isVideo', false)
+                    && (!('signalingMode' in request.resource.data) || request.resource.data.signalingMode in ['webrtc', 'livekit'])
                     && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-                      'status', 'deliveredAtMs', 'ringingAtMs', 'connectedAtMs',
-                      'endedAtMs', 'durationSeconds', 'failureReason', 'updatedAt'
+                      'status', 'signalingMode', 'deliveredAtMs', 'ringingAtMs', 'acceptedAtMs',
+                      'connectedAtMs', 'endedAtMs', 'durationSeconds', 'failureReason', 'updatedAt'
                     ])
                     && request.resource.data.status in [
-                      'initiating', 'ringing', 'unavailable', 'connecting', 'connected', 'reconnecting',
+                      'initiating', 'ringing', 'accepted', 'unavailable', 'connecting', 'connected', 'reconnecting',
                       'ended', 'rejected', 'missed', 'busy', 'failed'
                     ];
 
       allow delete: if isCallMember(resource.data) && resource.data.callerId == request.auth.uid;
+
+      // Resilient SDP / ICE signaling relay subcollection (strictly active call members only)
+      match /signals/{signalId} {
+        allow read: if isAuthenticated()
+                      && exists(/databases/$(database)/documents/active_calls/$(callId))
+                      && isCallMember(get(/databases/$(database)/documents/active_calls/$(callId)).data);
+
+        allow create: if isAuthenticated()
+                      && isAccountActive(request.auth.uid)
+                      && exists(/databases/$(database)/documents/active_calls/$(callId))
+                      && isCallMember(get(/databases/$(database)/documents/active_calls/$(callId)).data)
+                      && request.resource.data.fromUid == request.auth.uid
+                      && request.resource.data.toUid is string
+                      && request.resource.data.type in ['offer', 'answer', 'ice', 'media_state', 'renegotiate']
+                      && request.resource.data.createdAtMs is number
+                      && request.resource.data.keys().hasOnly([
+                        'fromUid', 'toUid', 'type', 'payload', 'createdAtMs'
+                      ]);
+
+        allow update: if false;
+        allow delete: if isAuthenticated()
+                      && exists(/databases/$(database)/documents/active_calls/$(callId))
+                      && isCallMember(get(/databases/$(database)/documents/active_calls/$(callId)).data);
+      }
     }
 
     // Call history metadata (immutable once recorded by caller)
@@ -1285,7 +1312,7 @@ service cloud.firestore {
                     && request.resource.data.participantIds.size() >= 2
                     && request.auth.uid in request.resource.data.participantIds
                     && request.resource.data.status in [
-                      'ringing', 'unavailable', 'connecting', 'connected', 'ended', 'rejected', 'missed', 'busy', 'failed'
+                      'ringing', 'accepted', 'unavailable', 'connecting', 'connected', 'ended', 'rejected', 'missed', 'busy', 'failed'
                     ]
                     && request.resource.data.keys().hasOnly([
                       'callId', 'conversationId', 'callerId', 'callerName', 'callerAvatar',
@@ -1674,6 +1701,17 @@ service cloud.firestore {
     // Account Lifecycle audit logs (`account_audit_logs/{logId}`) - strictly backend service-account only
     match /account_audit_logs/{logId} {
       allow read, write: if false;
+    }
+
+    // Web Push / FCM device subscriptions (strictly owner-only)
+    match /push_subscriptions/{subId} {
+      allow read: if isAuthenticated() && resource.data.uid == request.auth.uid;
+      allow create, update: if isAuthenticated()
+                            && isAccountActive(request.auth.uid)
+                            && request.resource.data.uid == request.auth.uid
+                            && request.resource.data.endpoint is string
+                            && request.resource.data.endpoint.size() > 0;
+      allow delete: if isAuthenticated() && resource.data.uid == request.auth.uid;
     }
 
     // Default deny for all other collections

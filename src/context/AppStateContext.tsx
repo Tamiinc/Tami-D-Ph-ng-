@@ -76,6 +76,12 @@ import {
   subscribeCommunities,
 } from '@/src/lib/firebase/groupCommunityService';
 import { callAudioManager } from '@/src/lib/audio/callAudioManager';
+import { callSignalingClient } from '@/src/lib/call/signalingClient';
+import {
+  ensurePushServiceWorkerRegistration,
+  subscribeIncomingCallWebPush,
+  verifyIncomingCallLiveStatus,
+} from '@/src/lib/call/pushManager';
 import {
   subscribeFeedPosts,
   subscribeFollowingIds,
@@ -402,6 +408,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     try {
       const result = await Notification.requestPermission();
       setNotificationPermission(result);
+      if (result === 'granted' && auth.currentUser) {
+        void subscribeIncomingCallWebPush();
+      }
       return result;
     } catch {
       const current = Notification.permission;
@@ -410,8 +419,9 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  // Attempt permission request on app entry when still 'default'
+  // Register push service worker cleanly and attempt notification permission if 'default'
   useEffect(() => {
+    void ensurePushServiceWorkerRegistration();
     if (typeof window === 'undefined' || !('Notification' in window)) {
       setNotificationPermission('unsupported');
       return;
@@ -958,18 +968,23 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         ackedCallIdsRef.current.add(call.id);
         void ackCallDelivered(call.id);
       }
+      if (!ackedCallIdsRef.current.has(`sio-ring:${call.id}`)) {
+        ackedCallIdsRef.current.add(`sio-ring:${call.id}`);
+        callSignalingClient.sendRinging(call.id);
+      }
     };
 
     const LIVE_STATUSES = [
       'initiating',
       'ringing',
       'unavailable',
+      'accepted',
       'connecting',
       'connected',
       'reconnecting',
     ];
 
-    const unsubCalls = subscribeIncomingCalls(currentUser.id, (incomingList) => {
+    const handleIncomingCandidates = (incomingList: CallSession[]) => {
       if (incomingList.length === 0) return;
 
       const prev = activeCallRef.current;
@@ -996,6 +1011,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
               incMs < prevMs - 50 || (Math.abs(incMs - prevMs) <= 50 && inc.callerId < currentUser.id);
             if (incWins) {
               void updateCallStatus(prev.id, 'ended', { endedAtMs: Date.now() });
+              callSignalingClient.endCall(prev.id, 0, 'ended');
               activeCallRef.current = inc;
               setActiveCall(inc);
               acknowledgeIfNeeded(inc);
@@ -1005,6 +1021,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
           }
           // Third-party concurrent call while already in a call -> reply busy
           void updateCallStatus(inc.id, 'busy', { endedAtMs: Date.now() });
+          callSignalingClient.rejectCall(inc.id, 'busy');
         }
         return;
       }
@@ -1017,7 +1034,88 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       setActiveCall(primary);
       acknowledgeIfNeeded(primary);
       void showBackgroundCallNotification(primary);
+    };
+
+    const unsubCalls = subscribeIncomingCalls(currentUser.id, handleIncomingCandidates);
+
+    // Connect Node.js + Socket.IO Real-Time Call Signaling Server
+    void callSignalingClient.connect(currentUser.id);
+
+    // Register Web Push automatically if notification permission is already granted
+    if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
+      void subscribeIncomingCallWebPush();
+    }
+
+    const unsubSocketIncoming = callSignalingClient.on('call:incoming', (inc) => {
+      if (!inc?.id || inc.callerId === currentUser.id) return;
+      handleIncomingCandidates([inc]);
     });
+
+    const unsubSocketReady = callSignalingClient.on('signaling:ready', async () => {
+      const synced = await callSignalingClient.syncActiveCalls();
+      const incoming = synced.filter(
+        (c) =>
+          c.callerId !== currentUser.id &&
+          (c.status === 'initiating' || c.status === 'ringing' || c.status === 'unavailable')
+      );
+      if (incoming.length > 0) {
+        handleIncomingCandidates(incoming);
+      }
+    });
+
+    const unsubAnsweredElsewhere = callSignalingClient.on('call:answered-elsewhere', ({ callId }) => {
+      if (activeCallRef.current?.id === callId) {
+        callAudioManager.stopAll();
+        setActiveCall(null);
+        activeCallRef.current = null;
+        pushToast('Cuộc gọi đã được nhận trên thiết bị khác.', 'info');
+      }
+    });
+
+    // Verify notification/URL-opened incoming call live status before showing modal
+    const handleNotificationCallLaunch = async (callId: string, action: string) => {
+      if (!callId) return;
+      const verified = await verifyIncomingCallLiveStatus(callId);
+      if (!verified.active || !verified.call) {
+        pushToast('Cuộc gọi này đã kết thúc hoặc bị hủy.', 'info');
+        return;
+      }
+      const liveCall = verified.call as CallSession;
+      if (action === 'reject') {
+        await updateCallStatus(callId, 'rejected', { endedAtMs: Date.now() });
+        callSignalingClient.rejectCall(callId, 'rejected_from_notification');
+        return;
+      }
+      if (action === 'accept' && liveCall.callerId !== currentUser.id) {
+        liveCall.status = 'accepted';
+      }
+      activeCallRef.current = liveCall;
+      setActiveCall(liveCall);
+    };
+
+    const rawHash = window.location.hash || '';
+    const qIdx = rawHash.indexOf('?');
+    if (qIdx !== -1) {
+      const params = new URLSearchParams(rawHash.slice(qIdx + 1));
+      const incId = params.get('incomingCallId')?.trim() || '';
+      const incAction = params.get('action')?.trim() || 'open';
+      if (incId) {
+        window.history.replaceState(null, '', '#/calls');
+        void handleNotificationCallLaunch(incId, incAction);
+      }
+    }
+
+    const onSwMessage = (event: MessageEvent) => {
+      if (event.data?.type === 'TAMI_CALL_NOTIFICATION_ACTION' && event.data?.callId) {
+        void handleNotificationCallLaunch(
+          String(event.data.callId),
+          String(event.data.action || 'open')
+        );
+      }
+    };
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('message', onSwMessage);
+    }
 
     const unsubHistory = subscribeCallHistory(currentUser.id, (items) => {
       setCallHistory(items);
@@ -1026,7 +1124,14 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     return () => {
       unsubChats();
       unsubCalls();
+      unsubSocketIncoming();
+      unsubSocketReady();
+      unsubAnsweredElsewhere();
       unsubHistory();
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.removeEventListener('message', onSwMessage);
+      }
+      callSignalingClient.disconnect();
     };
   }, [isAuthenticated, currentUser.id]);
 

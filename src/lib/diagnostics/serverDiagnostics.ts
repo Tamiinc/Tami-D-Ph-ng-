@@ -245,25 +245,38 @@ export async function checkFirestore(): Promise<ServiceDiagnosticResult> {
 export async function checkSignaling(): Promise<ServiceDiagnosticResult> {
   const t0 = performance.now();
   try {
-    const res = await withTimeout(
-      fetch('/api/calls?action=availability', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ calleeId: 'ping' }),
-      }),
-      4500,
-      'Hết thời gian phản hồi Signaling Gateway'
-    );
+    const [restRes, sioRes] = await Promise.all([
+      withTimeout(
+        fetch('/api/calls?action=availability', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ calleeId: 'ping' }),
+        }),
+        4500,
+        'Hết thời gian phản hồi Signaling Gateway'
+      ),
+      withTimeout(
+        fetch(`/socket.io/?EIO=4&transport=polling&t=${Date.now()}`, {
+          method: 'GET',
+          cache: 'no-store',
+        }),
+        4500,
+        'Hết thời gian bắt tay Socket.IO'
+      ).catch(() => null),
+    ]);
     const latency = Math.max(1, Math.round(performance.now() - t0));
-    // Status 200 (ok) or 401 (auth enforced) confirms the backend signaling gateway is active and live
-    if (res.status === 200 || res.status === 401 || res.status === 400) {
+    const socketLive = Boolean(sioRes && (sioRes.ok || sioRes.status === 400));
+
+    if (restRes.status === 200 || restRes.status === 401 || restRes.status === 400) {
       return {
         id: 'signaling',
         name: 'Signaling Gateway',
-        endpoint: '/api/calls',
+        endpoint: socketLive ? '/socket.io + /api/calls' : '/api/calls',
         status: 'CONNECTED',
         latencyMs: latency,
-        details: 'Cổng báo hiệu trực tuyến',
+        details: socketLive
+          ? 'Socket.IO & REST Gateway trực tuyến'
+          : 'REST Signaling Gateway trực tuyến (Firestore fallback)',
       };
     }
     return {
@@ -272,7 +285,7 @@ export async function checkSignaling(): Promise<ServiceDiagnosticResult> {
       endpoint: '/api/calls',
       status: 'FAILED',
       latencyMs: latency,
-      error: `HTTP ${res.status}`,
+      error: `HTTP ${restRes.status}`,
     };
   } catch (err: any) {
     const isTimeout = err?.name === 'TimeoutError' || String(err?.message || '').includes('Hết thời gian');
@@ -298,13 +311,30 @@ export async function checkWebRtc(): Promise<ServiceDiagnosticResult> {
     };
   }
 
+  let iceServers: RTCIceServer[] = [{ urls: 'stun:stun.l.google.com:19302' }];
+  let turnConfigured = false;
+  if (auth.currentUser) {
+    try {
+      const token = await auth.currentUser.getIdToken();
+      const iceRes = await fetch('/api/calls?action=ice-config', {
+        headers: { Authorization: `Bearer ${token}` },
+        cache: 'no-store',
+      });
+      if (iceRes.ok) {
+        const d = (await iceRes.json().catch(() => null)) as any;
+        if (Array.isArray(d?.iceServers) && d.iceServers.length > 0) {
+          iceServers = d.iceServers;
+        }
+        turnConfigured = Boolean(d?.turnConfigured);
+      }
+    } catch {}
+  }
+
   let pc: RTCPeerConnection | null = null;
   try {
     const probe = new Promise<boolean>((resolve) => {
       try {
-        pc = new RTCPeerConnection({
-          iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
-        });
+        pc = new RTCPeerConnection({ iceServers });
         pc.createDataChannel('diagnostic_probe');
         let settled = false;
 
@@ -327,7 +357,7 @@ export async function checkWebRtc(): Promise<ServiceDiagnosticResult> {
         window.setTimeout(() => {
           if (!settled) {
             settled = true;
-            resolve(true); // Treat fallback local stack as ready if browser initiated
+            resolve(true);
           }
         }, 2200);
       } catch {
@@ -344,7 +374,7 @@ export async function checkWebRtc(): Promise<ServiceDiagnosticResult> {
         endpoint: 'RTCPeerConnection',
         status: 'CONNECTED',
         latencyMs: latency,
-        details: 'ICE Candidate sẵn sàng',
+        details: turnConfigured ? 'STUN + TURN Relay sẵn sàng' : 'STUN P2P sẵn sàng (chưa cấu hình TURN)',
       };
     }
     return {

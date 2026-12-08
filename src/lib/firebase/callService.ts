@@ -176,13 +176,15 @@ export interface CallCreationErrorDetails {
     | 'invalid-recipient'
     | 'account-unavailable'
     | 'resource-exhausted'
+    | 'rate-limited'
+    | 'call-blocked'
     | 'unknown';
   message: string;
   originalError?: unknown;
 }
 
 /**
- * Classifies raw Firestore / system errors into authoritative diagnostic codes
+ * Classifies raw Firestore / server signaling errors into authoritative diagnostic codes
  * with user-facing Vietnamese descriptions.
  */
 export function parseCallError(error: unknown): CallCreationErrorDetails {
@@ -192,6 +194,22 @@ export function parseCallError(error: unknown): CallCreationErrorDetails {
   const rawMsg = error instanceof Error ? error.message : String(error);
   const code = (error as any)?.code || '';
 
+  if (rawMsg.includes('CALL_RATE_LIMITED') || rawMsg.includes('thao tác gọi quá nhanh')) {
+    return {
+      code: 'rate-limited',
+      message: rawMsg.includes('giây')
+        ? rawMsg
+        : 'Bạn đang thao tác gọi quá nhanh. Vui lòng chờ vài giây rồi thử lại.',
+      originalError: error,
+    };
+  }
+  if (rawMsg.includes('CALL_BLOCKED')) {
+    return {
+      code: 'call-blocked',
+      message: 'Không thể thực hiện cuộc gọi do cài đặt chặn giữa hai tài khoản.',
+      originalError: error,
+    };
+  }
   if (rawMsg.includes('unauthenticated') || code === 'unauthenticated' || rawMsg.includes('UNAUTHENTICATED')) {
     return {
       code: 'unauthenticated',
@@ -213,7 +231,7 @@ export function parseCallError(error: unknown): CallCreationErrorDetails {
       originalError: error,
     };
   }
-  if (rawMsg.includes('account_unavailable') || rawMsg.includes('account-unavailable')) {
+  if (rawMsg.includes('account_unavailable') || rawMsg.includes('account-unavailable') || rawMsg.includes('ACCOUNT_UNAVAILABLE')) {
     return {
       code: 'account-unavailable',
       message: 'Tài khoản người nhận đang bị vô hiệu hóa hoặc không còn hoạt động, không thể thực hiện cuộc gọi.',
@@ -242,19 +260,20 @@ export function parseCallError(error: unknown): CallCreationErrorDetails {
   if (
     code === 'unavailable' ||
     rawMsg.includes('unavailable') ||
+    rawMsg.includes('FIRESTORE_UNAVAILABLE') ||
     rawMsg.includes('the client is offline') ||
     rawMsg.includes('Failed to get document because the client is offline')
   ) {
     return {
       code: 'unavailable',
-      message: 'Không thể kết nối đến máy chủ Firestore. Vui lòng kiểm tra kết nối mạng.',
+      message: 'Không thể kết nối đến máy chủ cuộc gọi hoặc Firestore. Vui lòng kiểm tra kết nối mạng.',
       originalError: error,
     };
   }
   if (code === 'deadline-exceeded' || rawMsg.includes('deadline-exceeded') || rawMsg.includes('DEADLINE_EXCEEDED')) {
     return {
       code: 'deadline-exceeded',
-      message: 'Quá thời gian chờ phản hồi từ máy chủ Firestore (Timeout). Vui lòng thử lại.',
+      message: 'Quá thời gian chờ phản hồi từ máy chủ (Timeout). Vui lòng thử lại.',
       originalError: error,
     };
   }
@@ -268,21 +287,15 @@ export function parseCallError(error: unknown): CallCreationErrorDetails {
 
   return {
     code: 'unknown',
-    message: 'Không thể khởi tạo cuộc gọi do lỗi hệ thống. Kiểm tra console để xem chi tiết.',
+    message: 'Không thể khởi tạo cuộc gọi do lỗi hệ thống. Kiểm tra kết nối và thử lại.',
     originalError: error,
   };
 }
 
 /**
- * Initiates an outgoing 1-1 or group call in Firestore.
- * Sets the authoritative initial status based on real server presence:
- * - If callee is busy in another call: status = 'busy'
- * - If callee is confirmed offline/stale: status = 'unavailable'
- * - If callee is confirmed online: status = 'ringing'
- * - Fallback while handshake completes: status = 'initiating'
- *
- * Enforces strict schema constraints, UID authenticity, and only returns
- * after Firestore confirms document write.
+ * Initiates an outgoing 1-1 or group call.
+ * Primary path: authoritative server POST /api/calls?action=create (triggers Socket.IO + Web Push + Firestore).
+ * Resilient fallback: direct Firestore `active_calls` write if HTTP signaling endpoint is unreachable.
  */
 export async function initiateCall(params: {
   callerId: string;
@@ -315,18 +328,15 @@ export async function initiateCall(params: {
     participantIds,
   } = params;
 
-  // Authoritatively bind callerId to authenticated user UID
   const callerId = user.uid;
   const calleeId = (rawCalleeId || '').trim();
 
   if (!calleeId) {
     throw new Error('invalid-recipient');
   }
-
   if (calleeId.startsWith('user-') || calleeId.startsWith('conv-')) {
     throw new Error('mock-user-call');
   }
-
   if (!isGroup && callerId === calleeId) {
     throw new Error('self-call');
   }
@@ -335,15 +345,79 @@ export async function initiateCall(params: {
     participantIds && participantIds.length >= 2 && participantIds.includes(callerId)
       ? participantIds
       : [callerId, calleeId];
-
-  // Guarantee callerId and calleeId exist in participantIds
   if (!members.includes(callerId)) members.unshift(callerId);
   if (!members.includes(calleeId)) members.push(calleeId);
 
   const cleanConvId =
     conversationId && !conversationId.startsWith('conv-') ? conversationId : null;
-  const roomName = `tami-${cleanConvId ? cleanConvId.slice(0, 10) : 'call'}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 
+  // 1. Primary authoritative backend creation (handles rate limits, Socket.IO real-time alert & Web Push)
+  try {
+    const idToken = await user.getIdToken();
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 5000);
+    const res = await fetch('/api/calls?action=create', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify({
+        calleeId,
+        calleeName,
+        calleeAvatar: calleeAvatar || null,
+        callerName: (callerName || user.displayName || 'Thành viên Tami').slice(0, 100),
+        callerAvatar: callerAvatar || user.photoURL || null,
+        conversationId: cleanConvId,
+        isVideo: Boolean(isVideo),
+        isGroup: Boolean(isGroup),
+        participantIds: members,
+      }),
+      signal: controller.signal,
+    });
+    window.clearTimeout(timer);
+
+    const data = (await res.json().catch(() => null)) as any;
+    if (res.ok && data?.call?.id) {
+      return data.call as CallSession;
+    }
+
+    if (res.status >= 400 && res.status < 500 && data?.error) {
+      const code = String(data.error);
+      if (code === 'PERMISSION_DENIED') {
+        const permErr = new Error('permission-denied');
+        (permErr as any).code = 'permission-denied';
+        throw permErr;
+      }
+      if (code === 'CALL_RATE_LIMITED') {
+        throw new Error(data.message || 'CALL_RATE_LIMITED');
+      }
+      if (code === 'UNAUTHENTICATED' || res.status === 401) {
+        throw new Error('unauthenticated');
+      }
+      throw new Error(code);
+    }
+  } catch (apiErr: any) {
+    // Re-throw authoritative rejections (auth, permission-denied, blocked, rate limit, self-call, account unavailable)
+    const msg = String(apiErr?.message || '');
+    if (
+      msg.includes('permission-denied') ||
+      msg.includes('PERMISSION_DENIED') ||
+      msg.includes('unauthenticated') ||
+      msg.includes('CALL_RATE_LIMITED') ||
+      msg.includes('thao tác gọi quá nhanh') ||
+      msg.includes('CALL_BLOCKED') ||
+      msg.includes('ACCOUNT_UNAVAILABLE') ||
+      msg.includes('SELF_CALL_NOT_ALLOWED') ||
+      msg.includes('INVALID_RECIPIENT')
+    ) {
+      throw apiErr;
+    }
+    // Otherwise fall through to direct Firestore creation fallback
+  }
+
+  // 2. Resilient direct Firestore fallback
+  const roomName = `tami-${cleanConvId ? cleanConvId.slice(0, 10) : 'call'}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
   const serverCheck = !isGroup ? await checkServerCallAvailability(calleeId) : null;
   if (!isGroup) {
     if (serverCheck?.reason === 'account_unavailable') {
@@ -365,6 +439,7 @@ export async function initiateCall(params: {
           : 'initiating';
 
   const nowMs = Date.now();
+  const signalingMode = isGroup ? 'livekit' : 'webrtc';
 
   const docPayload: Record<string, any> = {
     roomName,
@@ -379,6 +454,7 @@ export async function initiateCall(params: {
     isGroup: Boolean(isGroup),
     isVideo: Boolean(isVideo),
     status: initialStatus,
+    signalingMode,
     createdAt: serverTimestamp(),
     createdAtMs: nowMs,
   };
@@ -389,8 +465,6 @@ export async function initiateCall(params: {
 
   try {
     const ref = await addDoc(collection(db, CALLS_COLLECTION), docPayload);
-    console.info(`[Call Created]: Call session confirmed in Firestore with ID ${ref.id}, status: ${initialStatus}`);
-
     if (initialStatus === 'busy') {
       await recordCallHistory({
         callId: ref.id,
@@ -425,6 +499,7 @@ export async function initiateCall(params: {
       isGroup: Boolean(isGroup),
       isVideo: Boolean(isVideo),
       status: initialStatus,
+      signalingMode,
       createdAt: nowMs,
       createdAtMs: nowMs,
       ringingAtMs: initialStatus === 'ringing' ? nowMs : undefined,
@@ -442,10 +517,6 @@ export async function initiateCall(params: {
   }
 }
 
-/**
- * Called by the recipient's active device the instant an `initiating` or `unavailable` invitation arrives,
- * confirming live connectivity & delivery so the caller switches from connecting/waiting chime to ringing.
- */
 export async function ackCallDelivered(callId: string): Promise<void> {
   const now = Date.now();
   await updateCallStatus(callId, 'ringing', {
@@ -454,9 +525,6 @@ export async function ackCallDelivered(callId: string): Promise<void> {
   });
 }
 
-/**
- * Subscribes to all active incoming call invitations (`initiating`, `ringing`, or `unavailable`) for the current user.
- */
 export function subscribeIncomingCalls(
   userId: string,
   onCalls: (calls: CallSession[]) => void
@@ -474,7 +542,12 @@ export function subscribeIncomingCalls(
         .map((d) => ({ id: d.id, ...(d.data() as any) } as CallSession))
         .filter((c) => {
           if (c.callerId === userId) return false;
-          if (c.status !== 'initiating' && c.status !== 'ringing' && c.status !== 'unavailable') {
+          if (
+            c.status !== 'initiating' &&
+            c.status !== 'ringing' &&
+            c.status !== 'unavailable' &&
+            c.status !== 'accepted'
+          ) {
             return false;
           }
           const createdMs =
@@ -496,9 +569,6 @@ export function subscribeIncomingCalls(
   );
 }
 
-/**
- * Subscribes to real-time updates for a specific active call document so caller & callee stay synced.
- */
 export function subscribeCallSession(
   callId: string,
   onUpdate: (call: CallSession | null) => void
@@ -518,16 +588,20 @@ export function subscribeCallSession(
   );
 }
 
-/**
- * Updates active call status in Firestore.
- */
 export async function updateCallStatus(
   callId: string,
   status: CallStatus,
   extra?: Partial<
     Pick<
       CallSession,
-      'deliveredAtMs' | 'ringingAtMs' | 'connectedAtMs' | 'endedAtMs' | 'durationSeconds' | 'failureReason'
+      | 'deliveredAtMs'
+      | 'ringingAtMs'
+      | 'acceptedAtMs'
+      | 'connectedAtMs'
+      | 'endedAtMs'
+      | 'durationSeconds'
+      | 'failureReason'
+      | 'signalingMode'
     >
   >
 ): Promise<void> {

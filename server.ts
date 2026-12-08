@@ -1,10 +1,13 @@
 import 'dotenv/config';
+import http from 'http';
 import express from 'express';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { handleLiveKitTokenRequest } from './lib/server/livekitToken.js';
 import { handleCallAvailabilityRequest } from './lib/server/callAvailabilityHandler.js';
+import { handleCallManagementRequest } from './lib/server/callManagementHandler.js';
+import { initCallSignalingServer } from './lib/server/callSignalingServer.js';
 import { handleCleanupExpiredRequest } from './lib/server/cleanupExpiredMessages.js';
 import { handleAiRouterRequest } from './lib/server/aiRouter.js';
 import { handlePostsRequest } from './lib/server/postsHandler.js';
@@ -61,28 +64,38 @@ async function startServer() {
     return res.status(result.statusCode).send(result.body);
   });
 
-  // Unified calls endpoint supporting query action
+  // Unified calls endpoint supporting availability, create, status, state, ice-config, push, and LiveKit token
   app.all('/api/calls', async (req, res) => {
-    const action = req.query.action || req.query.target;
-    if (action === 'availability') {
-      const result = await handleCallAvailabilityRequest({
-        httpMethod: req.method.toUpperCase(),
-        headers: req.headers as Record<string, string | string[] | undefined>,
-        body: req.method === 'POST' ? JSON.stringify(req.body ?? {}) : null,
-        bodyObj: req.method === 'POST' ? req.body : undefined,
-      });
-      if (result.headers) {
-        for (const [k, v] of Object.entries(result.headers)) {
-          res.setHeader(k, v);
-        }
-      }
-      return res.status(result.statusCode).send(result.body);
-    }
-    const result = await handleLiveKitTokenRequest({
+    const rawAction = req.query.action || req.query.target || req.query.endpoint;
+    const action = Array.isArray(rawAction) ? rawAction[0] : String(rawAction || 'token');
+    const requestEvent = {
       httpMethod: req.method.toUpperCase(),
       headers: req.headers as Record<string, string | string[] | undefined>,
       body: req.method === 'POST' ? JSON.stringify(req.body ?? {}) : null,
-    });
+      bodyObj: req.method === 'POST' ? req.body : undefined,
+      query: req.query as Record<string, string | string[] | undefined>,
+    };
+
+    let result;
+    if (action === 'availability') {
+      result = await handleCallAvailabilityRequest(requestEvent);
+    } else if (
+      action === 'create' ||
+      action === 'status' ||
+      action === 'state' ||
+      action === 'ice-config' ||
+      action === 'push-config' ||
+      action === 'push-subscribe' ||
+      action === 'push-unsubscribe'
+    ) {
+      result = await handleCallManagementRequest({
+        ...requestEvent,
+        action,
+      });
+    } else {
+      result = await handleLiveKitTokenRequest(requestEvent);
+    }
+
     if (result.headers) {
       for (const [k, v] of Object.entries(result.headers)) {
         res.setHeader(k, v);
@@ -368,8 +381,10 @@ async function startServer() {
   }
 
   const port = Number(process.env.PORT || 3000);
-  app.listen(port, '0.0.0.0', () => {
-    console.info(`[Tami Chat Server] Running on http://0.0.0.0:${port}`);
+  const httpServer = http.createServer(app);
+  initCallSignalingServer(httpServer);
+  httpServer.listen(port, '0.0.0.0', () => {
+    console.info(`[Tami Chat Server] Running HTTP + Socket.IO Signaling on http://0.0.0.0:${port}`);
   });
 }
 

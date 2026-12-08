@@ -1,12 +1,9 @@
+import type { CallRingtonePresetId, CallRingtoneSettings } from '@/src/types/tami';
+
 /**
  * Tami Chat Call Audio Manager
- * Enforces strict single-source playback (zero overlapping sounds) and real output routing:
- * - CONNECTING (`initiating`): silent (no waiting music yet)
- * - RINGING (`ringing` confirmed by server/device): normal Tami ringback (`incomingPhoneRing`)
- * - UNAVAILABLE (`unavailable` confirmed by server): `clear_morning_chime__2__86717299.mp3` loop
- * - INCOMING (`ringing` as callee): user's preferred incoming ringtone (`rooftop` or `classic`)
- * - ANSWERED / REJECTED / ENDED / FAILED: immediate stopAll()
- * - BUSY: stop waiting audio + clean short busy signal
+ * Enforces strict single-source playback (zero overlapping sounds), custom IndexedDB ringtone storage,
+ * device vibration pattern synced with incoming rings, and 6 distinct call-state cues.
  */
 
 export const CALL_AUDIO_FILES = {
@@ -24,6 +21,10 @@ export type ActiveCallAudioMode =
   | 'caller_unavailable'
   | 'incoming_ring'
   | 'busy_tone'
+  | 'rejected_tone'
+  | 'missed_tone'
+  | 'ended_tone'
+  | 'failed_tone'
   | 'preview';
 
 export interface AudioOutputCapabilityReport {
@@ -42,7 +43,114 @@ export interface OutputRoutingResult {
   limitationReason?: string;
 }
 
+export const DEFAULT_CALL_RINGTONE_SETTINGS: CallRingtoneSettings = {
+  selectedRingtoneId: 'rooftop',
+  customRingtoneName: null,
+  volume: 0.9,
+  vibrationEnabled: true,
+  incomingSoundEnabled: true,
+};
+
 const PREF_RINGTONE_KEY = 'tami_incoming_ringtone_pref';
+const SETTINGS_STORAGE_KEY = 'tami_call_ringtone_settings_v2';
+const CUSTOM_AUDIO_DB = 'tami_call_audio_db';
+const CUSTOM_AUDIO_STORE = 'ringtones';
+const CUSTOM_AUDIO_KEY = 'incoming_custom_ringtone';
+
+function presetIdToFileUrl(presetId: CallRingtonePresetId): string {
+  switch (presetId) {
+    case 'classic':
+      return CALL_AUDIO_FILES.incomingPhoneRing;
+    case 'chime':
+      return CALL_AUDIO_FILES.unavailableWaiting;
+    case 'amber':
+      return CALL_AUDIO_FILES.callerWaiting;
+    case 'rooftop':
+    default:
+      return CALL_AUDIO_FILES.incomingMelodic;
+  }
+}
+
+function openAudioIdb(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    if (typeof indexedDB === 'undefined') {
+      reject(new Error('INDEXED_DB_UNAVAILABLE'));
+      return;
+    }
+    const req = indexedDB.open(CUSTOM_AUDIO_DB, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(CUSTOM_AUDIO_STORE)) {
+        db.createObjectStore(CUSTOM_AUDIO_STORE);
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error || new Error('INDEXED_DB_OPEN_FAILED'));
+  });
+}
+
+async function idbPutCustomRingtone(blob: Blob, name: string): Promise<void> {
+  const db = await openAudioIdb();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(CUSTOM_AUDIO_STORE, 'readwrite');
+    tx.objectStore(CUSTOM_AUDIO_STORE).put({ blob, name, updatedAtMs: Date.now() }, CUSTOM_AUDIO_KEY);
+    tx.oncomplete = () => {
+      db.close();
+      resolve();
+    };
+    tx.onerror = () => {
+      db.close();
+      reject(tx.error || new Error('IDB_WRITE_FAILED'));
+    };
+  });
+}
+
+async function idbGetCustomRingtone(): Promise<{ blob: Blob; name: string } | null> {
+  if (typeof indexedDB === 'undefined') return null;
+  try {
+    const db = await openAudioIdb();
+    return await new Promise((resolve) => {
+      const tx = db.transaction(CUSTOM_AUDIO_STORE, 'readonly');
+      const req = tx.objectStore(CUSTOM_AUDIO_STORE).get(CUSTOM_AUDIO_KEY);
+      req.onsuccess = () => {
+        db.close();
+        const val = req.result as { blob?: Blob; name?: string } | undefined;
+        if (val?.blob instanceof Blob) {
+          resolve({ blob: val.blob, name: val.name || 'Nhạc chuông tải lên' });
+        } else {
+          resolve(null);
+        }
+      };
+      req.onerror = () => {
+        db.close();
+        resolve(null);
+      };
+    });
+  } catch {
+    return null;
+  }
+}
+
+async function idbDeleteCustomRingtone(): Promise<void> {
+  if (typeof indexedDB === 'undefined') return;
+  try {
+    const db = await openAudioIdb();
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction(CUSTOM_AUDIO_STORE, 'readwrite');
+      tx.objectStore(CUSTOM_AUDIO_STORE).delete(CUSTOM_AUDIO_KEY);
+      tx.oncomplete = () => {
+        db.close();
+        resolve();
+      };
+      tx.onerror = () => {
+        db.close();
+        resolve();
+      };
+    });
+  } catch {
+    // Non-fatal
+  }
+}
 
 class CallAudioManager {
   private activeAudio: HTMLAudioElement | null = null;
@@ -56,8 +164,10 @@ class CallAudioManager {
   private preferredSinkId = 'default';
 
   private audioCtx: AudioContext | null = null;
-  private busyTimerIds: number[] = [];
+  private toneTimerIds: number[] = [];
   private activeOscillators: OscillatorNode[] = [];
+  private vibrationTimerId: number | null = null;
+  private cachedCustomObjectUrl: string | null = null;
 
   installGestureUnlocker() {
     if (this.gestureListenerInstalled || typeof window === 'undefined') return;
@@ -68,7 +178,6 @@ class CallAudioManager {
       if (this.audioCtx && this.audioCtx.state === 'suspended') {
         void this.audioCtx.resume().catch(() => {});
       }
-      // If an audio playback is already waiting on autoplay unlock, resume it immediately
       if (this.activeAudio && this.activeAudio.paused && this.activeMode !== 'none') {
         void this.activeAudio
           .play()
@@ -89,21 +198,117 @@ class CallAudioManager {
     window.addEventListener('touchstart', unlock, true);
   }
 
-  getIncomingPreference(): IncomingRingtonePreference {
+  getSettings(): CallRingtoneSettings {
     try {
-      const val = localStorage.getItem(PREF_RINGTONE_KEY);
-      return val === 'classic' ? 'classic' : 'rooftop';
-    } catch {
-      return 'rooftop';
-    }
-  }
-
-  setIncomingPreference(pref: IncomingRingtonePreference) {
-    try {
-      localStorage.setItem(PREF_RINGTONE_KEY, pref);
+      const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<CallRingtoneSettings>;
+        const validIds: CallRingtonePresetId[] = ['rooftop', 'classic', 'chime', 'amber', 'custom'];
+        const selectedRingtoneId = validIds.includes(parsed.selectedRingtoneId as CallRingtonePresetId)
+          ? (parsed.selectedRingtoneId as CallRingtonePresetId)
+          : DEFAULT_CALL_RINGTONE_SETTINGS.selectedRingtoneId;
+        const volume =
+          typeof parsed.volume === 'number' && Number.isFinite(parsed.volume)
+            ? Math.min(1, Math.max(0, parsed.volume))
+            : DEFAULT_CALL_RINGTONE_SETTINGS.volume;
+        return {
+          selectedRingtoneId,
+          customRingtoneName:
+            typeof parsed.customRingtoneName === 'string' && parsed.customRingtoneName.trim()
+              ? parsed.customRingtoneName.trim()
+              : null,
+          volume,
+          vibrationEnabled:
+            typeof parsed.vibrationEnabled === 'boolean'
+              ? parsed.vibrationEnabled
+              : DEFAULT_CALL_RINGTONE_SETTINGS.vibrationEnabled,
+          incomingSoundEnabled:
+            typeof parsed.incomingSoundEnabled === 'boolean'
+              ? parsed.incomingSoundEnabled
+              : DEFAULT_CALL_RINGTONE_SETTINGS.incomingSoundEnabled,
+        };
+      }
+      const legacy = localStorage.getItem(PREF_RINGTONE_KEY);
+      if (legacy === 'classic') {
+        return { ...DEFAULT_CALL_RINGTONE_SETTINGS, selectedRingtoneId: 'classic' };
+      }
     } catch {
       // Ignore storage error
     }
+    return { ...DEFAULT_CALL_RINGTONE_SETTINGS };
+  }
+
+  saveSettings(settings: CallRingtoneSettings): CallRingtoneSettings {
+    const normalized: CallRingtoneSettings = {
+      selectedRingtoneId: settings.selectedRingtoneId || 'rooftop',
+      customRingtoneName: settings.customRingtoneName || null,
+      volume: Math.min(1, Math.max(0, Number.isFinite(settings.volume) ? settings.volume : 0.9)),
+      vibrationEnabled: Boolean(settings.vibrationEnabled),
+      incomingSoundEnabled: Boolean(settings.incomingSoundEnabled),
+    };
+    try {
+      localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(normalized));
+      localStorage.setItem(
+        PREF_RINGTONE_KEY,
+        normalized.selectedRingtoneId === 'classic' ? 'classic' : 'rooftop'
+      );
+    } catch {
+      // Ignore storage error
+    }
+    return normalized;
+  }
+
+  async resetDefaultSettings(): Promise<CallRingtoneSettings> {
+    await this.clearCustomRingtoneFile();
+    return this.saveSettings({ ...DEFAULT_CALL_RINGTONE_SETTINGS });
+  }
+
+  async saveCustomRingtoneFile(file: File): Promise<{ name: string; objectUrl: string }> {
+    await idbPutCustomRingtone(file, file.name);
+    if (this.cachedCustomObjectUrl) {
+      try {
+        URL.revokeObjectURL(this.cachedCustomObjectUrl);
+      } catch {}
+    }
+    const objectUrl = URL.createObjectURL(file);
+    this.cachedCustomObjectUrl = objectUrl;
+    return { name: file.name, objectUrl };
+  }
+
+  async loadCustomRingtoneInfo(): Promise<{ name: string; objectUrl: string } | null> {
+    const rec = await idbGetCustomRingtone();
+    if (!rec) return null;
+    if (this.cachedCustomObjectUrl) {
+      try {
+        URL.revokeObjectURL(this.cachedCustomObjectUrl);
+      } catch {}
+    }
+    const objectUrl = URL.createObjectURL(rec.blob);
+    this.cachedCustomObjectUrl = objectUrl;
+    return { name: rec.name, objectUrl };
+  }
+
+  async clearCustomRingtoneFile(): Promise<void> {
+    await idbDeleteCustomRingtone();
+    if (this.cachedCustomObjectUrl) {
+      try {
+        URL.revokeObjectURL(this.cachedCustomObjectUrl);
+      } catch {}
+      this.cachedCustomObjectUrl = null;
+    }
+  }
+
+  getIncomingPreference(): IncomingRingtonePreference {
+    const s = this.getSettings();
+    return s.selectedRingtoneId === 'classic' ? 'classic' : 'rooftop';
+  }
+
+  setIncomingPreference(pref: IncomingRingtonePreference) {
+    const cur = this.getSettings();
+    this.saveSettings({
+      ...cur,
+      selectedRingtoneId: pref,
+    });
   }
 
   onAutoplayBlockedChange(cb: ((blocked: boolean) => void) | null) {
@@ -114,11 +319,11 @@ class CallAudioManager {
     return this.activeMode;
   }
 
-  private clearBusyResources() {
-    for (const id of this.busyTimerIds) {
+  private clearToneResources() {
+    for (const id of this.toneTimerIds) {
       window.clearTimeout(id);
     }
-    this.busyTimerIds = [];
+    this.toneTimerIds = [];
     for (const osc of this.activeOscillators) {
       try {
         osc.stop();
@@ -130,19 +335,37 @@ class CallAudioManager {
     this.activeOscillators = [];
   }
 
+  private stopVibrationLoop() {
+    if (this.vibrationTimerId !== null) {
+      window.clearInterval(this.vibrationTimerId);
+      this.vibrationTimerId = null;
+    }
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      try {
+        navigator.vibrate(0);
+      } catch {}
+    }
+  }
+
+  private startVibrationLoop() {
+    this.stopVibrationLoop();
+    if (typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') return;
+    const pulse = () => {
+      try {
+        navigator.vibrate([550, 300, 550, 900]);
+      } catch {}
+    };
+    pulse();
+    this.vibrationTimerId = window.setInterval(pulse, 2400);
+  }
+
   /**
-   * Stops and disposes all active sounds & busy tones immediately so zero overlap can occur.
+   * Stops and disposes all active sounds, synthesized tones & device vibration immediately.
    */
   stopAll() {
     this.playSeq += 1;
-    this.clearBusyResources();
-
-    if (this.activeMode !== 'none' || this.activeAudio) {
-      console.info('[CallAudio:Stop]', {
-        previousMode: this.activeMode,
-        previousSrc: this.activeSrc,
-      });
-    }
+    this.clearToneResources();
+    this.stopVibrationLoop();
 
     if (this.activeAudio) {
       try {
@@ -162,41 +385,37 @@ class CallAudioManager {
     this.blockedListener?.(false);
   }
 
-  private resolveTargetVolume(mode: ActiveCallAudioMode): number {
+  private resolveTargetVolume(mode: ActiveCallAudioMode, customVolume?: number): number {
+    const userVol =
+      typeof customVolume === 'number' && Number.isFinite(customVolume)
+        ? Math.min(1, Math.max(0, customVolume))
+        : this.getSettings().volume;
+
     if (this.speakerOn) {
       switch (mode) {
         case 'caller_unavailable':
-          return 0.85;
+          return Math.min(1, 0.85 * userVol);
         case 'caller_waiting':
-          return 0.80;
+          return Math.min(1, 0.82 * userVol);
         case 'caller_ringing':
-          return 0.95;
         case 'incoming_ring':
-          return 0.95;
-        case 'busy_tone':
-          return 0.70;
         case 'preview':
-          return 0.85;
+          return Math.min(1, 1.0 * userVol);
         default:
-          return 1.0;
+          return Math.min(1, 0.85 * userVol);
       }
     } else {
-      // Handset / Earpiece mode (never muted, distinct intimate volume)
       switch (mode) {
         case 'caller_unavailable':
-          return 0.35;
+          return Math.min(0.45, 0.35 * userVol);
         case 'caller_waiting':
-          return 0.32;
+          return Math.min(0.42, 0.32 * userVol);
         case 'caller_ringing':
-          return 0.38;
         case 'incoming_ring':
-          return 0.38;
-        case 'busy_tone':
-          return 0.35;
         case 'preview':
-          return 0.40;
+          return Math.min(0.45, 0.4 * userVol);
         default:
-          return 0.40;
+          return Math.min(0.45, 0.38 * userVol);
       }
     }
   }
@@ -213,19 +432,21 @@ class CallAudioManager {
     }
   }
 
-  private async playFile(src: string, mode: ActiveCallAudioMode, loop: boolean) {
-    if (this.activeSrc === src && this.activeAudio) {
-      // Audio for this track is already created and playing/starting.
-      // Update volume in case speaker/earpiece mode toggled without interrupting stream
-      this.activeAudio.volume = this.resolveTargetVolume(mode);
-      this.activeMode = mode;
+  private async playFile(
+    src: string,
+    mode: ActiveCallAudioMode,
+    loop: boolean,
+    volumeOverride?: number,
+    onEndedCb?: () => void
+  ) {
+    if (this.activeSrc === src && this.activeAudio && this.activeMode === mode) {
+      this.activeAudio.volume = this.resolveTargetVolume(mode, volumeOverride);
       if (this.activeAudio.paused && this.gestureUnlocked) {
         void this.activeAudio.play().catch(() => {});
       }
       return;
     }
 
-    // Enforce strict single-source playback before starting anything new
     this.stopAll();
     const seq = ++this.playSeq;
 
@@ -233,7 +454,7 @@ class CallAudioManager {
     audio.loop = loop;
     audio.preload = 'auto';
     audio.muted = false;
-    audio.volume = this.resolveTargetVolume(mode);
+    audio.volume = this.resolveTargetVolume(mode, volumeOverride);
 
     if (this.preferredSinkId && this.preferredSinkId !== 'default') {
       await this.tryApplySinkId(audio, this.preferredSinkId);
@@ -244,19 +465,11 @@ class CallAudioManager {
     this.activeMode = mode;
     this.activeSrc = src;
 
-    console.info('[CallAudio:Play]', {
-      mode,
-      src,
-      volume: audio.volume,
-      loop,
-      speakerOn: this.speakerOn,
-      sinkId: this.preferredSinkId,
-    });
-
     if (!loop) {
       audio.onended = () => {
         if (this.activeAudio === audio && this.playSeq === seq) {
           this.stopAll();
+          onEndedCb?.();
         }
       };
     }
@@ -272,128 +485,170 @@ class CallAudioManager {
     } catch (err: any) {
       if (this.playSeq !== seq) return;
       if (err?.name === 'NotAllowedError') {
-        console.warn('[CallAudio:AutoplayBlocked]', { mode, src });
         this.blockedListener?.(true);
       } else {
-        console.error('[CallAudio:Error]', {
-          error: err?.message || String(err),
-          mode,
-          src,
-        });
+        console.error('[CallAudio:Error]', { error: err?.message || String(err), mode, src });
       }
     }
   }
 
-  /**
-   * Plays the user's requested clear morning chime (`clear_morning_chime__2__86717299.mp3`)
-   * continuously and smoothly during the entire caller waiting / ringing phase.
-   * Never cuts in and out, never stutters, and never repeats harsh phone dial beeps.
-   */
-  playCallerWaitingChime() {
-    void this.playFile(CALL_AUDIO_FILES.unavailableWaiting, 'caller_waiting', true);
-  }
-
-  /**
-   * Plays smooth caller waiting chime during ringing phase.
-   */
-  playCallerPhoneRinging() {
-    void this.playFile(CALL_AUDIO_FILES.unavailableWaiting, 'caller_waiting', true);
-  }
-
-  /**
-   * Plays smooth caller waiting chime when recipient is offline/unavailable.
-   */
-  playCallerUnavailableWaiting() {
-    void this.playFile(CALL_AUDIO_FILES.unavailableWaiting, 'caller_unavailable', true);
-  }
-
-  /**
-   * Plays incoming ringtone on recipient device respecting user's preference (`rooftop` vs `classic`).
-   */
-  playIncomingRing() {
-    const pref = this.getIncomingPreference();
-    const src =
-      pref === 'classic'
-        ? CALL_AUDIO_FILES.incomingPhoneRing
-        : CALL_AUDIO_FILES.incomingMelodic;
-    void this.playFile(src, 'incoming_ring', true);
-  }
-
-  /**
-   * Stops any waiting music and plays a brief, clean non-overlapping busy tone cadence.
-   */
-  playBusyTone() {
-    this.stopAll();
-    if (typeof window === 'undefined') return;
+  private ensureAudioContext(): AudioContext | null {
+    if (typeof window === 'undefined') return null;
     const AudioCtx =
       window.AudioContext ||
       (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return;
+    if (!AudioCtx) return null;
+    if (!this.audioCtx || this.audioCtx.state === 'closed') {
+      this.audioCtx = new AudioCtx();
+    }
+    if (this.audioCtx.state === 'suspended') {
+      void this.audioCtx.resume().catch(() => {});
+    }
+    return this.audioCtx;
+  }
+
+  private playSynthToneSequence(
+    mode: ActiveCallAudioMode,
+    totalDurationMs: number,
+    steps: Array<{ offsetSec: number; durationSec: number; freqs: number[]; type?: OscillatorType; gainScale?: number }>
+  ) {
+    this.stopAll();
+    const ctx = this.ensureAudioContext();
+    if (!ctx) return;
 
     const seq = ++this.playSeq;
-    this.activeMode = 'busy_tone';
+    this.activeMode = mode;
+    const settingsVol = this.getSettings().volume;
+    const basePeak = (this.speakerOn ? 0.11 : 0.045) * Math.max(0.15, settingsVol);
 
     try {
-      if (!this.audioCtx || this.audioCtx.state === 'closed') {
-        this.audioCtx = new AudioCtx();
-      }
-      const ctx = this.audioCtx;
-      if (ctx.state === 'suspended') {
-        void ctx.resume().catch(() => {});
-      }
-
-      const scheduleBeep = (startOffsetSec: number, durationSec: number) => {
+      for (const step of steps) {
         const gain = ctx.createGain();
-        const osc1 = ctx.createOscillator();
-        const osc2 = ctx.createOscillator();
-        osc1.type = 'sine';
-        osc2.type = 'sine';
-        osc1.frequency.value = 480;
-        osc2.frequency.value = 620;
-
-        const peak = this.speakerOn ? 0.085 : 0.04;
-        const startTime = ctx.currentTime + startOffsetSec;
+        const peak = basePeak * (step.gainScale ?? 1);
+        const startTime = ctx.currentTime + step.offsetSec;
         gain.gain.setValueAtTime(0.0001, startTime);
-        gain.gain.exponentialRampToValueAtTime(peak, startTime + 0.02);
-        gain.gain.setValueAtTime(peak, startTime + durationSec - 0.03);
-        gain.gain.exponentialRampToValueAtTime(0.0001, startTime + durationSec);
-
-        osc1.connect(gain);
-        osc2.connect(gain);
+        gain.gain.exponentialRampToValueAtTime(Math.max(0.001, peak), startTime + 0.02);
+        gain.gain.setValueAtTime(Math.max(0.001, peak), startTime + Math.max(0.03, step.durationSec - 0.03));
+        gain.gain.exponentialRampToValueAtTime(0.0001, startTime + step.durationSec);
         gain.connect(ctx.destination);
 
-        osc1.start(startTime);
-        osc2.start(startTime);
-        osc1.stop(startTime + durationSec + 0.01);
-        osc2.stop(startTime + durationSec + 0.01);
-        this.activeOscillators.push(osc1, osc2);
-      };
-
-      scheduleBeep(0.02, 0.32);
-      scheduleBeep(0.56, 0.32);
+        for (const freq of step.freqs) {
+          const osc = ctx.createOscillator();
+          osc.type = step.type || 'sine';
+          osc.frequency.value = freq;
+          osc.connect(gain);
+          osc.start(startTime);
+          osc.stop(startTime + step.durationSec + 0.02);
+          this.activeOscillators.push(osc);
+        }
+      }
 
       const doneId = window.setTimeout(() => {
-        if (this.playSeq === seq && this.activeMode === 'busy_tone') {
+        if (this.playSeq === seq && this.activeMode === mode) {
           this.stopAll();
         }
-      }, 1050);
-      this.busyTimerIds.push(doneId);
+      }, totalDurationMs);
+      this.toneTimerIds.push(doneId);
     } catch {
       this.activeMode = 'none';
     }
   }
 
+  playCallerWaitingChime() {
+    void this.playFile(CALL_AUDIO_FILES.unavailableWaiting, 'caller_waiting', true);
+  }
+
+  playCallerPhoneRinging() {
+    void this.playFile(CALL_AUDIO_FILES.unavailableWaiting, 'caller_waiting', true);
+  }
+
+  playCallerUnavailableWaiting() {
+    void this.playFile(CALL_AUDIO_FILES.unavailableWaiting, 'caller_unavailable', true);
+  }
+
   /**
-   * Previews one of the provided MP3 files (e.g. from Settings).
+   * Plays incoming ringtone + optional continuous device vibration respecting user settings.
    */
+  async playIncomingRing(): Promise<void> {
+    const settings = this.getSettings();
+    let src = presetIdToFileUrl(settings.selectedRingtoneId);
+    if (settings.selectedRingtoneId === 'custom') {
+      const custom = await this.loadCustomRingtoneInfo();
+      src = custom?.objectUrl || CALL_AUDIO_FILES.incomingMelodic;
+    }
+
+    if (settings.incomingSoundEnabled && settings.volume > 0.01) {
+      await this.playFile(src, 'incoming_ring', true, settings.volume);
+    } else {
+      this.stopAll();
+      this.activeMode = 'incoming_ring';
+    }
+
+    if (settings.vibrationEnabled) {
+      this.startVibrationLoop();
+    }
+  }
+
+  /** Busy dual-tone alert (480 + 620 Hz) */
+  playBusyTone() {
+    this.playSynthToneSequence('busy_tone', 1350, [
+      { offsetSec: 0.02, durationSec: 0.3, freqs: [480, 620] },
+      { offsetSec: 0.45, durationSec: 0.3, freqs: [480, 620] },
+      { offsetSec: 0.88, durationSec: 0.3, freqs: [480, 620] },
+    ]);
+  }
+
+  /** Rejected call descending two-tone cue */
+  playRejectedTone() {
+    this.playSynthToneSequence('rejected_tone', 780, [
+      { offsetSec: 0.02, durationSec: 0.22, freqs: [523.25], type: 'triangle' },
+      { offsetSec: 0.28, durationSec: 0.34, freqs: [392.0], type: 'triangle' },
+    ]);
+  }
+
+  /** Missed call soft two-note cue */
+  playMissedTone() {
+    this.playSynthToneSequence('missed_tone', 900, [
+      { offsetSec: 0.02, durationSec: 0.25, freqs: [440], type: 'sine', gainScale: 0.75 },
+      { offsetSec: 0.34, durationSec: 0.42, freqs: [349.23], type: 'sine', gainScale: 0.6 },
+    ]);
+  }
+
+  /** Warm hangup chime when a connected call ends */
+  playEndedTone() {
+    this.playSynthToneSequence('ended_tone', 620, [
+      { offsetSec: 0.02, durationSec: 0.16, freqs: [587.33], type: 'sine', gainScale: 0.85 },
+      { offsetSec: 0.2, durationSec: 0.28, freqs: [440], type: 'sine', gainScale: 0.7 },
+    ]);
+  }
+
+  /** Distinct failure/error low alert pulse */
+  playFailedTone() {
+    this.playSynthToneSequence('failed_tone', 950, [
+      { offsetSec: 0.02, durationSec: 0.16, freqs: [311.13], type: 'sawtooth', gainScale: 0.55 },
+      { offsetSec: 0.24, durationSec: 0.16, freqs: [261.63], type: 'sawtooth', gainScale: 0.55 },
+      { offsetSec: 0.46, durationSec: 0.28, freqs: [220.0], type: 'sawtooth', gainScale: 0.55 },
+    ]);
+  }
+
   previewSound(which: keyof typeof CALL_AUDIO_FILES) {
     void this.playFile(CALL_AUDIO_FILES[which], 'preview', false);
   }
 
-  /**
-   * Inspects real browser audio output routing support (`setSinkId` & `enumerateDevices`).
-   * Honestly reports limitations on iOS Safari / mobile Chrome when earpiece routing is unavailable.
-   */
+  async previewRingtoneConfig(params: {
+    presetId: CallRingtonePresetId;
+    volume: number;
+    customPreviewUrl?: string | null;
+    onEnded?: () => void;
+  }): Promise<void> {
+    let src = params.customPreviewUrl || presetIdToFileUrl(params.presetId);
+    if (params.presetId === 'custom' && !params.customPreviewUrl) {
+      const custom = await this.loadCustomRingtoneInfo();
+      src = custom?.objectUrl || CALL_AUDIO_FILES.incomingMelodic;
+    }
+    await this.playFile(src, 'preview', false, params.volume, params.onEnded);
+  }
+
   async inspectAudioOutputCapabilities(): Promise<AudioOutputCapabilityReport> {
     const sinkIdSupported =
       typeof HTMLMediaElement !== 'undefined' && 'setSinkId' in HTMLMediaElement.prototype;
@@ -447,10 +702,6 @@ class CallAudioManager {
     }
   }
 
-  /**
-   * Switches between Speaker (`speakerOn = true`) and Earpiece/Handset (`speakerOn = false`)
-   * WITHOUT EVER muting the audio track.
-   */
   async applyOutputRouting(params: {
     speakerOn: boolean;
     preferredDeviceId?: string;
@@ -468,8 +719,7 @@ class CallAudioManager {
       if (el && !targets.includes(el)) targets.push(el);
     }
 
-    // Apply volume profile immediately while strictly keeping muted = false
-    const callVolume = speakerOn ? 1.0 : 0.40;
+    const callVolume = speakerOn ? 1.0 : 0.4;
     for (const el of targets) {
       el.muted = false;
       el.volume =
@@ -478,12 +728,6 @@ class CallAudioManager {
 
     const cap = await this.inspectAudioOutputCapabilities();
     if (!cap.sinkIdSupported) {
-      console.info('[CallAudio:Routing]', {
-        speakerOn,
-        hardwareSwitched: false,
-        appliedSinkId: 'default',
-        volumeProfile: speakerOn ? 'speaker (1.0)' : 'earpiece (0.40)',
-      });
       return {
         speakerOn,
         hardwareSwitched: false,
@@ -525,13 +769,6 @@ class CallAudioManager {
       this.preferredSinkId = targetSinkId;
     }
 
-    console.info('[CallAudio:Routing]', {
-      speakerOn,
-      hardwareSwitched,
-      appliedSinkId: targetSinkId,
-      volumeProfile: speakerOn ? 'speaker (1.0)' : 'earpiece (0.40)',
-    });
-
     return {
       speakerOn,
       hardwareSwitched,
@@ -541,9 +778,6 @@ class CallAudioManager {
     };
   }
 
-  /**
-   * Called from a user gesture ("Nhấn để bật âm thanh") if browser autoplay blocked the ringtone.
-   */
   async unlockPlayback(): Promise<boolean> {
     this.gestureUnlocked = true;
     if (this.audioCtx && this.audioCtx.state === 'suspended') {

@@ -247,7 +247,7 @@ async function runTestSuite() {
     const allowedCreateKeys = [
       'roomName', 'conversationId', 'callerId', 'callerName', 'callerAvatar',
       'calleeId', 'calleeName', 'calleeAvatar', 'participantIds', 'isGroup',
-      'isVideo', 'status', 'createdAt', 'createdAtMs', 'ringingAtMs', 'deliveredAtMs',
+      'isVideo', 'status', 'signalingMode', 'createdAt', 'createdAtMs', 'ringingAtMs', 'deliveredAtMs',
     ];
 
     const actualSamplePayload = {
@@ -263,6 +263,7 @@ async function runTestSuite() {
       isGroup: false,
       isVideo: false,
       status: 'ringing',
+      signalingMode: 'webrtc',
       createdAt: null,
       createdAtMs: Date.now(),
       ringingAtMs: Date.now(),
@@ -278,7 +279,7 @@ async function runTestSuite() {
       !hasUnauthorizedKeys && hasRequiredCallerId && hasRequiredCalleeId,
       10,
       'Call Creation - Rules Schema Whitelist Alignment',
-      'Payload keys strictly match active_calls create rule keys().hasOnly whitelist including ringingAtMs.'
+      'Payload keys strictly match active_calls create rule keys().hasOnly whitelist including ringingAtMs and signalingMode.'
     );
   }
 
@@ -315,9 +316,9 @@ async function runTestSuite() {
     };
 
     const first = testPush('Lỗi cuộc gọi mẫu', 1000);
-    const secondDuplicate = testPush('Lỗi cuộc gọi mẫu', 1050); // 50ms later (rapid click)
-    const thirdDuplicate = testPush('Lỗi cuộc gọi mẫu', 1200); // 200ms later (third click)
-    const fourthAfterCooldown = testPush('Lỗi cuộc gọi mẫu', 4500); // 3500ms later (allowed)
+    const secondDuplicate = testPush('Lỗi cuộc gọi mẫu', 1050);
+    const thirdDuplicate = testPush('Lỗi cuộc gọi mẫu', 1200);
+    const fourthAfterCooldown = testPush('Lỗi cuộc gọi mẫu', 4500);
 
     assert(
       first === true && secondDuplicate === false && thirdDuplicate === false && fourthAfterCooldown === true,
@@ -348,6 +349,83 @@ async function runTestSuite() {
       13,
       'Server Connection Diagnostics - 6 Independent Services',
       'TamiOS, GeoIP, Auth, Firestore, Signaling, and WebRTC all have independent status tracking.'
+    );
+  }
+
+  // Scenario 14: Ephemeral coturn HMAC-SHA1 ICE Generation Never Leaks Secret
+  {
+    const prevUrls = process.env.TURN_URLS;
+    const prevSecret = process.env.TURN_SECRET;
+    process.env.TURN_URLS = 'turn:turn.example.com:3478,turns:turn.example.com:5349';
+    process.env.TURN_SECRET = 'super_secret_turn_key_never_exposed';
+
+    const { buildIceConfigForUser } = await import('../lib/server/turnAndPushService.js');
+    const ice = buildIceConfigForUser('uid_tester_1');
+
+    const turnEntry = ice.iceServers.find((s) => {
+      const urls = Array.isArray(s.urls) ? s.urls : [s.urls];
+      return urls.some((u) => u.startsWith('turn:') || u.startsWith('turns:'));
+    });
+
+    const jsonStr = JSON.stringify(ice);
+    const secretLeaked = jsonStr.includes('super_secret_turn_key_never_exposed');
+
+    if (prevUrls === undefined) delete process.env.TURN_URLS;
+    else process.env.TURN_URLS = prevUrls;
+    if (prevSecret === undefined) delete process.env.TURN_SECRET;
+    else process.env.TURN_SECRET = prevSecret;
+
+    assert(
+      ice.turnConfigured === true &&
+        Boolean(turnEntry?.username?.includes(':uid_tester_1')) &&
+        Boolean(turnEntry?.credential) &&
+        !secretLeaked,
+      14,
+      'TURN Security - Ephemeral HMAC Credentials Without Secret Leak',
+      'Generates time-bound TURN credentials server-side; TURN_SECRET is never serialized into client ICE response.'
+    );
+  }
+
+  // Scenario 15: Signaling Server Sliding-Window Rate Limiting
+  {
+    const { checkCallRateLimit } = await import('../lib/server/callSignalingServer.js');
+    const testUid = `rate_test_${Date.now()}`;
+    const base = Date.now();
+    let allowedCount = 0;
+    for (let i = 0; i < 8; i++) {
+      if (checkCallRateLimit(testUid, base + i * 100).allowed) allowedCount += 1;
+    }
+    const ninth = checkCallRateLimit(testUid, base + 900);
+
+    assert(
+      allowedCount === 8 && !ninth.allowed && ninth.retryAfterSec >= 1,
+      15,
+      'Signaling Security - Sliding-Window Call Rate Limit',
+      'Allows up to 8 rapid calls per minute and throttles spam attempts with retryAfterSec.'
+    );
+  }
+
+  // Scenario 16: Ringtone Settings Defaults & 6 Call-State Audio Cues
+  {
+    const { DEFAULT_CALL_RINGTONE_SETTINGS, callAudioManager } = await import(
+      '../src/lib/audio/callAudioManager.js'
+    );
+    const hasAllCueMethods =
+      typeof callAudioManager.playIncomingRing === 'function' &&
+      typeof callAudioManager.playBusyTone === 'function' &&
+      typeof callAudioManager.playRejectedTone === 'function' &&
+      typeof callAudioManager.playMissedTone === 'function' &&
+      typeof callAudioManager.playEndedTone === 'function' &&
+      typeof callAudioManager.playFailedTone === 'function';
+
+    assert(
+      DEFAULT_CALL_RINGTONE_SETTINGS.selectedRingtoneId === 'rooftop' &&
+        DEFAULT_CALL_RINGTONE_SETTINGS.vibrationEnabled === true &&
+        DEFAULT_CALL_RINGTONE_SETTINGS.incomingSoundEnabled === true &&
+        hasAllCueMethods,
+      16,
+      'Audio & Ringtone System - Defaults & 6 Distinct Status Cues',
+      'Supports preset/custom selection, volume, vibration, and 6 distinct status cues separated from chat alerts.'
     );
   }
 

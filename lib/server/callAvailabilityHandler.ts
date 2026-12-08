@@ -10,6 +10,8 @@ import {
 } from './firebaseServer.js';
 import type { ServerFunctionRequest, ServerFunctionResponse } from './livekitToken.js';
 
+import { isUserSocketOnline } from './callSignalingServer.js';
+
 const SAFE_UID_RE = /^[a-zA-Z0-9_-]{1,128}$/;
 const PRESENCE_STALE_MS = 65_000;
 
@@ -28,7 +30,7 @@ function parseBody(raw: unknown): Record<string, unknown> {
 
 /**
  * Authoritative server-side availability lookup for 1-1 calls.
- * Checks caller authentication, mutual blocks, and fresh presence heartbeat (`presence/{calleeId}`).
+ * Checks caller authentication, mutual blocks, Socket.IO active socket, and fresh Firestore heartbeat (`presence/{calleeId}`).
  * Never infers `unavailable` merely because a recipient has not answered yet.
  */
 export async function handleCallAvailabilityRequest(
@@ -117,27 +119,19 @@ export async function handleCallAvailabilityRequest(
       });
     }
 
+    const socketOnline = isUserSocketOnline(calleeId);
     const presenceSnap = await firestoreGetDoc(
       `presence/${encodeURIComponent(calleeId)}`,
       dbToken
-    );
+    ).catch(() => ({ exists: false, data: null }));
 
-    if (!presenceSnap.exists || !presenceSnap.data) {
-      return createJsonResponse(200, {
-        ok: true,
-        availability: 'unavailable' as ServerCallAvailability,
-        reason: 'presence_missing',
-        isOnline: false,
-        inCall: false,
-        checkedAtMs: Date.now(),
-        source: 'server_presence',
-      });
-    }
-
-    const data = presenceSnap.data as Record<string, unknown>;
+    const data = (presenceSnap.exists && presenceSnap.data ? presenceSnap.data : {}) as Record<
+      string,
+      unknown
+    >;
     const lastSeen = typeof data.lastSeen === 'number' ? data.lastSeen : null;
     const isFresh = lastSeen !== null && Date.now() - lastSeen < PRESENCE_STALE_MS;
-    const isOnline = Boolean(data.isOnline) && isFresh;
+    const isOnline = socketOnline || (Boolean(data.isOnline) && isFresh);
     const inCall = isOnline ? Boolean(data.inCall) : false;
 
     const availability: ServerCallAvailability = !isOnline
@@ -149,9 +143,18 @@ export async function handleCallAvailabilityRequest(
     return createJsonResponse(200, {
       ok: true,
       availability,
-      reason: !isOnline ? 'offline_or_stale' : inCall ? 'in_call' : 'reachable',
+      reason: !isOnline
+        ? !presenceSnap.exists
+          ? 'presence_missing'
+          : 'offline_or_stale'
+        : inCall
+          ? 'in_call'
+          : socketOnline
+            ? 'socket_online'
+            : 'reachable',
       isOnline,
       inCall,
+      socketOnline,
       checkedAtMs: Date.now(),
       source: 'server_presence',
     });

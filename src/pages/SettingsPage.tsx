@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Ban,
   Bell,
@@ -13,12 +13,15 @@ import {
   Moon,
   PhoneCall,
   Play,
+  RotateCcw,
+  Save,
   Shield,
   ShieldCheck,
   Sparkles,
   Square,
   Sun,
   Sunset,
+  Upload,
   User,
   UserPlus,
   Volume2,
@@ -39,10 +42,21 @@ import { SUPPORTED_LANGUAGES } from '@/src/i18n/translations';
 import { useAppState } from '@/src/context/AppStateContext';
 import {
   callAudioManager,
-  type IncomingRingtonePreference,
+  DEFAULT_CALL_RINGTONE_SETTINGS,
 } from '@/src/lib/audio/callAudioManager';
+import {
+  inspectWebPushStatus,
+  subscribeIncomingCallWebPush,
+  unsubscribeIncomingCallWebPush,
+  type WebPushCapabilityStatus,
+} from '@/src/lib/call/pushManager';
 import { getUserProfile } from '@/src/lib/firebase/authService';
-import type { PresencePrivacy, UserProfile } from '@/src/types/tami';
+import type {
+  CallRingtonePresetId,
+  CallRingtoneSettings,
+  PresencePrivacy,
+  UserProfile,
+} from '@/src/types/tami';
 
 export function SettingsPage() {
   const { theme, setTheme } = useTheme();
@@ -65,12 +79,37 @@ export function SettingsPage() {
     pushToast,
   } = useAppState();
 
-  const [ringtonePref, setRingtonePref] = useState<IncomingRingtonePreference>(() =>
-    callAudioManager.getIncomingPreference()
+  const [savedRingtoneSettings, setSavedRingtoneSettings] = useState<CallRingtoneSettings>(() =>
+    callAudioManager.getSettings()
   );
+  const [draftRingtoneSettings, setDraftRingtoneSettings] = useState<CallRingtoneSettings>(() =>
+    callAudioManager.getSettings()
+  );
+  const [pendingCustomFile, setPendingCustomFile] = useState<File | null>(null);
+  const [pendingCustomPreviewUrl, setPendingCustomPreviewUrl] = useState<string | null>(null);
   const [previewingSound, setPreviewingSound] = useState<string | null>(null);
+  const [webPushStatus, setWebPushStatus] = useState<WebPushCapabilityStatus | null>(null);
+  const [isPushBusy, setIsPushBusy] = useState(false);
+  const customRingtoneInputRef = useRef<HTMLInputElement | null>(null);
   const [blockedProfilesMap, setBlockedProfilesMap] = useState<Record<string, UserProfile>>({});
   const [policyModalTab, setPolicyModalTab] = useState<PolicyDocumentId | null>(null);
+
+  useEffect(() => {
+    void inspectWebPushStatus().then(setWebPushStatus);
+    return () => {
+      callAudioManager.stopAll();
+    };
+  }, [notificationPermission]);
+
+  useEffect(() => {
+    return () => {
+      if (pendingCustomPreviewUrl) {
+        try {
+          URL.revokeObjectURL(pendingCustomPreviewUrl);
+        } catch {}
+      }
+    };
+  }, [pendingCustomPreviewUrl]);
 
   useEffect(() => {
     if (blockedUserIds.length === 0) return;
@@ -165,41 +204,160 @@ export function SettingsPage() {
     );
   };
 
-  const handleRingtoneSelect = (pref: IncomingRingtonePreference) => {
-    setRingtonePref(pref);
-    callAudioManager.setIncomingPreference(pref);
-    pushToast(
-      pref === 'rooftop'
-        ? 'Đã chọn nhạc chuông cuộc gọi đến: Rooftop Lemonade.'
-        : 'Đã chọn nhạc chuông cuộc gọi đến: Chuông điện thoại.',
-      'success'
-    );
+  const handleCustomRingtonePick = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith('audio/')) {
+      pushToast('Vui lòng chọn tệp âm thanh hợp lệ (MP3, WAV, M4A, OGG...).', 'warning');
+      return;
+    }
+    if (file.size > 12 * 1024 * 1024) {
+      pushToast('Tệp nhạc chuông tối đa 12MB để đảm bảo tải nhanh khi có cuộc gọi.', 'warning');
+      return;
+    }
+    if (pendingCustomPreviewUrl) {
+      try {
+        URL.revokeObjectURL(pendingCustomPreviewUrl);
+      } catch {}
+    }
+    const objUrl = URL.createObjectURL(file);
+    setPendingCustomFile(file);
+    setPendingCustomPreviewUrl(objUrl);
+    setDraftRingtoneSettings((prev) => ({
+      ...prev,
+      selectedRingtoneId: 'custom',
+      customRingtoneName: file.name,
+    }));
+    pushToast(`Đã tải "${file.name}". Nhấn "Nghe thử" hoặc "Lưu cài đặt nhạc chuông".`, 'info');
   };
 
-  const handlePreview = (
-    key: 'incomingMelodic' | 'callerWaiting' | 'incomingPhoneRing' | 'unavailableWaiting'
-  ) => {
+  const handleSaveRingtoneSettings = async () => {
+    let nextSettings = { ...draftRingtoneSettings };
+    if (pendingCustomFile) {
+      const saved = await callAudioManager.saveCustomRingtoneFile(pendingCustomFile);
+      nextSettings = {
+        ...nextSettings,
+        selectedRingtoneId: 'custom',
+        customRingtoneName: saved.name,
+      };
+      setPendingCustomFile(null);
+      if (pendingCustomPreviewUrl) {
+        try {
+          URL.revokeObjectURL(pendingCustomPreviewUrl);
+        } catch {}
+        setPendingCustomPreviewUrl(null);
+      }
+    }
+    const committed = callAudioManager.saveSettings(nextSettings);
+    setSavedRingtoneSettings(committed);
+    setDraftRingtoneSettings(committed);
+    pushToast('Đã lưu cài đặt nhạc chuông và rung cuộc gọi.', 'success');
+  };
+
+  const handleResetRingtoneDefaults = async () => {
+    callAudioManager.stopAll();
+    setPreviewingSound(null);
+    setPendingCustomFile(null);
+    if (pendingCustomPreviewUrl) {
+      try {
+        URL.revokeObjectURL(pendingCustomPreviewUrl);
+      } catch {}
+      setPendingCustomPreviewUrl(null);
+    }
+    const defaults = await callAudioManager.resetDefaultSettings();
+    setSavedRingtoneSettings(defaults);
+    setDraftRingtoneSettings({ ...DEFAULT_CALL_RINGTONE_SETTINGS });
+    pushToast('Đã khôi phục cài đặt nhạc chuông mặc định.', 'info');
+  };
+
+  const handlePreviewPreset = (presetId: CallRingtonePresetId) => {
+    const key = `preset:${presetId}`;
     if (previewingSound === key) {
       callAudioManager.stopAll();
       setPreviewingSound(null);
       return;
     }
     setPreviewingSound(key);
-    callAudioManager.previewSound(key);
+    void callAudioManager.previewRingtoneConfig({
+      presetId,
+      volume: draftRingtoneSettings.volume,
+      customPreviewUrl: presetId === 'custom' ? pendingCustomPreviewUrl : undefined,
+      onEnded: () => setPreviewingSound(null),
+    });
   };
 
-  const handleToggleBrowserNotifications = async (next: boolean) => {
-    if (!next) {
-      pushToast(dict.settings.notificationSwitchLabel, 'info');
+  const handlePreviewToneCue = (
+    cueId: 'busy' | 'rejected' | 'missed' | 'ended' | 'failed' | 'ringback'
+  ) => {
+    const key = `cue:${cueId}`;
+    if (previewingSound === key) {
+      callAudioManager.stopAll();
+      setPreviewingSound(null);
       return;
     }
-    const res = await requestBrowserNotifications();
-    if (res === 'granted') {
-      pushToast(dict.notifications.permissionEnableBtn, 'success');
-    } else if (res === 'denied') {
-      pushToast(dict.notifications.permissionPromptDesc, 'warning');
-    } else if (res === 'unsupported') {
-      pushToast(dict.calls.failedMsg, 'warning');
+    setPreviewingSound(key);
+    switch (cueId) {
+      case 'busy':
+        callAudioManager.playBusyTone();
+        window.setTimeout(() => setPreviewingSound((p) => (p === key ? null : p)), 1400);
+        break;
+      case 'rejected':
+        callAudioManager.playRejectedTone();
+        window.setTimeout(() => setPreviewingSound((p) => (p === key ? null : p)), 850);
+        break;
+      case 'missed':
+        callAudioManager.playMissedTone();
+        window.setTimeout(() => setPreviewingSound((p) => (p === key ? null : p)), 950);
+        break;
+      case 'ended':
+        callAudioManager.playEndedTone();
+        window.setTimeout(() => setPreviewingSound((p) => (p === key ? null : p)), 700);
+        break;
+      case 'failed':
+        callAudioManager.playFailedTone();
+        window.setTimeout(() => setPreviewingSound((p) => (p === key ? null : p)), 1000);
+        break;
+      case 'ringback':
+        callAudioManager.previewSound('unavailableWaiting');
+        break;
+    }
+  };
+
+  const hasUnsavedRingtoneChanges =
+    Boolean(pendingCustomFile) ||
+    draftRingtoneSettings.selectedRingtoneId !== savedRingtoneSettings.selectedRingtoneId ||
+    Math.abs(draftRingtoneSettings.volume - savedRingtoneSettings.volume) > 0.001 ||
+    draftRingtoneSettings.vibrationEnabled !== savedRingtoneSettings.vibrationEnabled ||
+    draftRingtoneSettings.incomingSoundEnabled !== savedRingtoneSettings.incomingSoundEnabled;
+
+  const handleToggleBrowserNotifications = async (next: boolean) => {
+    setIsPushBusy(true);
+    try {
+      if (!next) {
+        await unsubscribeIncomingCallWebPush();
+        const st = await inspectWebPushStatus();
+        setWebPushStatus(st);
+        pushToast('Đã hủy đăng ký thông báo đẩy Web Push cho thiết bị này.', 'info');
+        return;
+      }
+      const res = await requestBrowserNotifications();
+      const pushRes = res === 'granted' ? await subscribeIncomingCallWebPush() : null;
+      const st = await inspectWebPushStatus();
+      setWebPushStatus(st);
+      if (res === 'granted') {
+        pushToast(
+          pushRes?.ok
+            ? 'Đã bật thông báo cuộc gọi đến & tin nhắn nền (Web Push).'
+            : pushRes?.reason || dict.notifications.permissionEnableBtn,
+          pushRes?.ok ? 'success' : 'info'
+        );
+      } else if (res === 'denied') {
+        pushToast(dict.notifications.permissionPromptDesc, 'warning');
+      } else if (res === 'unsupported') {
+        pushToast(dict.calls.failedMsg, 'warning');
+      }
+    } finally {
+      setIsPushBusy(false);
     }
   };
 
@@ -664,7 +822,7 @@ export function SettingsPage() {
         </div>
       </GlassCard>
 
-      {/* Call Audio & Ringtone Settings (3 Provided MP3 Files) */}
+      {/* Mục 5: Âm thanh, Nhạc chuông cuộc gọi & Thông báo đẩy */}
       <GlassCard padding="md" className="space-y-4">
         <div className="flex items-start justify-between gap-3">
           <div>
@@ -673,67 +831,294 @@ export function SettingsPage() {
               <span>5. {dict.settings.audioSectionTitle}</span>
             </h2>
             <p className="text-sm text-[var(--tami-text-secondary)] mt-0.5">
-              Tách biệt rõ âm thanh cuộc gọi đến, nhạc chuông đổ chuông và nhạc chờ của người gọi.
+              Chọn nhạc chuông cuộc gọi đến, tải lên tệp âm thanh riêng, nghe thử và tùy chỉnh âm lượng · rung.
             </p>
           </div>
           <Volume2 className="w-5 h-5 text-[var(--tami-accent-text)] shrink-0" />
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <button
-            type="button"
-            onClick={() => handleRingtoneSelect('rooftop')}
-            className={`min-h-[52px] px-4 py-2.5 rounded-2xl text-left text-xs font-bold transition-all ${
-              ringtonePref === 'rooftop'
-                ? 'bg-[var(--tami-canvas-elevated)] text-[var(--tami-text-primary)] border border-[var(--tami-glass-specular)] shadow-sm'
-                : 'tami-glass-subtle text-[var(--tami-text-secondary)]'
-            }`}
-          >
-            <p>Cuộc gọi đến: Rooftop Lemonade</p>
-            <p className="text-[11px] font-normal text-[var(--tami-text-muted)] mt-0.5">
-              Âm thanh mặc định khi có cuộc gọi thoại / video đến
-            </p>
-          </button>
-          <button
-            type="button"
-            onClick={() => handleRingtoneSelect('classic')}
-            className={`min-h-[52px] px-4 py-2.5 rounded-2xl text-left text-xs font-bold transition-all ${
-              ringtonePref === 'classic'
-                ? 'bg-[var(--tami-canvas-elevated)] text-[var(--tami-text-primary)] border border-[var(--tami-glass-specular)] shadow-sm'
-                : 'tami-glass-subtle text-[var(--tami-text-secondary)]'
-            }`}
-          >
-            <p>Chuông đổ chuông: Phone Ringing</p>
-            <p className="text-[11px] font-normal text-[var(--tami-text-muted)] mt-0.5">
-              Âm chuông điện thoại truyền thống khi đổ chuông
-            </p>
-          </button>
-        </div>
+        {/* Preset & Custom Ringtone Selector */}
+        <div className="space-y-2.5">
+          <p className="text-xs font-bold uppercase tracking-wider text-[var(--tami-text-muted)]">
+            Nhạc chuông cuộc gọi đến
+          </p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            {(
+              [
+                {
+                  id: 'rooftop' as CallRingtonePresetId,
+                  title: 'Rooftop Lemonade (Mặc định)',
+                  desc: 'Giai điệu êm ái hiện đại cho cuộc gọi đến',
+                },
+                {
+                  id: 'classic' as CallRingtonePresetId,
+                  title: 'Phone Ringing (Cổ điển)',
+                  desc: 'Tiếng chuông điện thoại truyền thống rõ nét',
+                },
+                {
+                  id: 'chime' as CallRingtonePresetId,
+                  title: 'Clear Morning Chime',
+                  desc: 'Âm chuông sáng thanh thoát',
+                },
+                {
+                  id: 'amber' as CallRingtonePresetId,
+                  title: 'Amber Morning Air',
+                  desc: 'Nhịp điệu nhẹ nhàng, dễ nhận biết',
+                },
+              ] as const
+            ).map((preset) => {
+              const selected = draftRingtoneSettings.selectedRingtoneId === preset.id;
+              const isPlaying = previewingSound === `preset:${preset.id}`;
+              return (
+                <div
+                  key={preset.id}
+                  className={`p-3 rounded-2xl flex items-center justify-between gap-2.5 transition-all ${
+                    selected
+                      ? 'bg-[var(--tami-canvas-elevated)] border-2 border-[#FF6500] shadow-sm'
+                      : 'tami-glass-subtle border border-[var(--tami-glass-border)]'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setDraftRingtoneSettings((prev) => ({ ...prev, selectedRingtoneId: preset.id }))
+                    }
+                    className="flex-1 min-w-0 text-left min-h-[44px]"
+                  >
+                    <p className="text-xs font-bold text-[var(--tami-text-primary)] truncate">
+                      {preset.title}
+                    </p>
+                    <p className="text-[11px] text-[var(--tami-text-muted)] truncate mt-0.5">
+                      {preset.desc}
+                    </p>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handlePreviewPreset(preset.id)}
+                    aria-label={isPlaying ? `Dừng nghe thử ${preset.title}` : `Nghe thử ${preset.title}`}
+                    className="min-h-[38px] px-3 rounded-full tami-glass-subtle text-xs font-bold inline-flex items-center gap-1.5 shrink-0 hover:bg-[var(--tami-glass)]"
+                  >
+                    {isPlaying ? (
+                      <Square className="w-3.5 h-3.5 text-red-500" />
+                    ) : (
+                      <Play className="w-3.5 h-3.5" />
+                    )}
+                    <span>{isPlaying ? 'Dừng' : 'Nghe thử'}</span>
+                  </button>
+                </div>
+              );
+            })}
+          </div>
 
-        <div className="divide-y divide-[var(--tami-divider)] text-xs">
-          {[
-            { key: 'incomingMelodic' as const, label: 'Âm thanh 1 — Cuộc gọi đến (rooftop_lemonade.mp3)' },
-            { key: 'callerWaiting' as const, label: 'Âm thanh 2 — Nhạc chờ dự phòng (amber_morning_air.mp3)' },
-            { key: 'incomingPhoneRing' as const, label: 'Âm thanh 3 — Nhạc chuông đổ chuông (phone-ringing.mp3)' },
-            { key: 'unavailableWaiting' as const, label: 'Âm thanh 4 — Nhạc chờ người nhận ngoại tuyến (clear_morning_chime.mp3)' },
-          ].map((track) => {
-            const playing = previewingSound === track.key;
-            return (
-              <div key={track.key} className="py-2.5 flex items-center justify-between gap-3">
-                <span className="font-semibold text-[var(--tami-text-primary)] truncate">
-                  {track.label}
-                </span>
+          {/* Upload custom ringtone */}
+          <div
+            className={`p-3 rounded-2xl flex flex-wrap items-center justify-between gap-3 ${
+              draftRingtoneSettings.selectedRingtoneId === 'custom'
+                ? 'bg-[var(--tami-canvas-elevated)] border-2 border-[#FF6500]'
+                : 'tami-glass-subtle border border-[var(--tami-glass-border)]'
+            }`}
+          >
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-bold text-[var(--tami-text-primary)]">
+                Nhạc chuông tự tải lên từ thiết bị
+              </p>
+              <p className="text-[11px] text-[var(--tami-text-muted)] truncate mt-0.5">
+                {draftRingtoneSettings.customRingtoneName
+                  ? `Đã chọn: ${draftRingtoneSettings.customRingtoneName}`
+                  : 'Hỗ trợ MP3, WAV, M4A, OGG (lưu cục bộ trên thiết bị)'}
+              </p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <input
+                ref={customRingtoneInputRef}
+                type="file"
+                accept="audio/*"
+                onChange={handleCustomRingtonePick}
+                className="hidden"
+              />
+              {draftRingtoneSettings.customRingtoneName && (
                 <button
                   type="button"
-                  onClick={() => handlePreview(track.key)}
-                  className="min-h-[34px] px-3.5 rounded-full tami-glass-subtle text-xs font-bold inline-flex items-center gap-1.5 shrink-0"
+                  onClick={() => handlePreviewPreset('custom')}
+                  className="min-h-[38px] px-3 rounded-full tami-glass-subtle text-xs font-bold inline-flex items-center gap-1.5"
                 >
-                  {playing ? <Square className="w-3.5 h-3.5 text-red-500" /> : <Play className="w-3.5 h-3.5" />}
-                  <span>{playing ? 'Dừng' : 'Nghe thử'}</span>
+                  {previewingSound === 'preset:custom' ? (
+                    <Square className="w-3.5 h-3.5 text-red-500" />
+                  ) : (
+                    <Play className="w-3.5 h-3.5" />
+                  )}
+                  <span>{previewingSound === 'preset:custom' ? 'Dừng' : 'Nghe thử'}</span>
                 </button>
-              </div>
-            );
-          })}
+              )}
+              <button
+                type="button"
+                onClick={() => customRingtoneInputRef.current?.click()}
+                className="min-h-[38px] px-3.5 rounded-full tami-glass-subtle hover:bg-[var(--tami-glass)] text-xs font-bold text-[var(--tami-text-primary)] inline-flex items-center gap-1.5"
+              >
+                <Upload className="w-3.5 h-3.5 text-[var(--tami-accent-text)]" />
+                <span>Tải tệp âm thanh</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        {/* Volume Slider, Sound ON/OFF, Vibration ON/OFF */}
+        <div className="pt-2 border-t border-[var(--tami-divider)] space-y-3.5">
+          <div>
+            <div className="flex items-center justify-between text-xs mb-1.5">
+              <label htmlFor="tami-ringtone-volume" className="font-semibold text-[var(--tami-text-primary)]">
+                Âm lượng chuông & tín hiệu cuộc gọi
+              </label>
+              <span className="font-bold text-[var(--tami-accent-text)] tabular-nums">
+                {Math.round(draftRingtoneSettings.volume * 100)}%
+              </span>
+            </div>
+            <input
+              id="tami-ringtone-volume"
+              type="range"
+              min={0}
+              max={100}
+              step={5}
+              value={Math.round(draftRingtoneSettings.volume * 100)}
+              onChange={(e) =>
+                setDraftRingtoneSettings((prev) => ({
+                  ...prev,
+                  volume: Number(e.target.value) / 100,
+                }))
+              }
+              className="w-full accent-[#FF6500] cursor-pointer h-2 rounded-lg"
+            />
+          </div>
+
+          <div className="flex items-center justify-between gap-4">
+            <div>
+              <p className="text-sm font-semibold text-[var(--tami-text-primary)]">
+                Phát âm thanh khi có cuộc gọi đến
+              </p>
+              <p className="text-xs text-[var(--tami-text-muted)]">
+                Âm báo cuộc gọi riêng biệt hoàn toàn với âm thông báo tin nhắn.
+              </p>
+            </div>
+            <IOSToggleSwitch
+              checked={draftRingtoneSettings.incomingSoundEnabled}
+              onChange={(val) =>
+                setDraftRingtoneSettings((prev) => ({ ...prev, incomingSoundEnabled: val }))
+              }
+              ariaLabel="Bật hoặc tắt âm thanh cuộc gọi đến"
+              size="md"
+            />
+          </div>
+
+          <div className="flex items-center justify-between gap-4">
+            <div>
+              <p className="text-sm font-semibold text-[var(--tami-text-primary)]">
+                Rung thiết bị khi có cuộc gọi đến
+              </p>
+              <p className="text-xs text-[var(--tami-text-muted)]">
+                Tự động dừng rung ngay khi chấp nhận, từ chối hoặc cuộc gọi kết thúc (trên thiết bị hỗ trợ).
+              </p>
+            </div>
+            <IOSToggleSwitch
+              checked={draftRingtoneSettings.vibrationEnabled}
+              onChange={(val) =>
+                setDraftRingtoneSettings((prev) => ({ ...prev, vibrationEnabled: val }))
+              }
+              ariaLabel="Bật hoặc tắt rung cuộc gọi đến"
+              size="md"
+            />
+          </div>
+
+          {/* Save & Reset Buttons */}
+          <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2">
+            <button
+              type="button"
+              onClick={() => void handleResetRingtoneDefaults()}
+              className="min-h-[42px] px-4 rounded-full tami-glass-subtle hover:bg-[var(--tami-glass)] text-xs font-bold text-[var(--tami-text-secondary)] inline-flex items-center gap-1.5"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Khôi phục mặc định</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void handleSaveRingtoneSettings()}
+              className={`min-h-[42px] px-5 rounded-full text-xs font-bold inline-flex items-center gap-1.5 transition-all ${
+                hasUnsavedRingtoneChanges
+                  ? 'tami-gradient text-white shadow-md hover:brightness-105'
+                  : 'tami-glass-subtle text-[var(--tami-text-primary)]'
+              }`}
+            >
+              <Save className="w-3.5 h-3.5" />
+              <span>
+                {hasUnsavedRingtoneChanges ? 'Lưu cài đặt nhạc chuông' : 'Đã lưu cài đặt'}
+              </span>
+            </button>
+          </div>
+        </div>
+
+        {/* Distinct 6 Call-State Audio Cues Verification */}
+        <div className="pt-3 border-t border-[var(--tami-divider)] space-y-2">
+          <p className="text-xs font-bold text-[var(--tami-text-muted)]">
+            Nghe thử các tín hiệu trạng thái cuộc gọi riêng biệt
+          </p>
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
+            {(
+              [
+                { id: 'ringback', label: 'Nhạc chờ gọi đi' },
+                { id: 'busy', label: 'Âm báo máy bận' },
+                { id: 'rejected', label: 'Bị từ chối' },
+                { id: 'missed', label: 'Cuộc gọi nhỡ' },
+                { id: 'ended', label: 'Kết thúc cuộc gọi' },
+                { id: 'failed', label: 'Lỗi kết nối' },
+              ] as const
+            ).map((cue) => {
+              const active = previewingSound === `cue:${cue.id}`;
+              return (
+                <button
+                  key={cue.id}
+                  type="button"
+                  onClick={() => handlePreviewToneCue(cue.id)}
+                  className="min-h-[38px] px-3 rounded-2xl tami-glass-subtle hover:bg-[var(--tami-glass)] flex items-center justify-between gap-2 font-semibold text-[var(--tami-text-primary)]"
+                >
+                  <span className="truncate">{cue.label}</span>
+                  {active ? (
+                    <Square className="w-3 h-3 text-red-500 shrink-0" />
+                  ) : (
+                    <Play className="w-3 h-3 text-[var(--tami-accent-text)] shrink-0" />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Background Web Push Status */}
+        <div className="pt-3 border-t border-[var(--tami-divider)] space-y-1.5">
+          <div className="flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-[var(--tami-text-primary)]">
+                Thông báo cuộc gọi nền (Web Push & Service Worker)
+              </p>
+              <p className="text-xs text-[var(--tami-text-muted)] mt-0.5 leading-relaxed">
+                {webPushStatus?.subscribed
+                  ? 'Thiết bị đã đăng ký nhận thông báo cuộc gọi đến khi ứng dụng chạy nền.'
+                  : webPushStatus?.limitationNote ||
+                    'Bật quyền thông báo để nhận cảnh báo cuộc gọi đến khi chuyển sang ứng dụng khác.'}
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={isPushBusy}
+              onClick={() => void handleToggleBrowserNotifications(!webPushStatus?.subscribed)}
+              className="min-h-[40px] px-4 rounded-full tami-glass-subtle hover:bg-[var(--tami-glass)] text-xs font-bold text-[var(--tami-text-primary)] shrink-0 disabled:opacity-50"
+            >
+              {isPushBusy
+                ? 'Đang xử lý...'
+                : webPushStatus?.subscribed
+                  ? 'Hủy Push nền'
+                  : 'Kích hoạt Push'}
+            </button>
+          </div>
         </div>
       </GlassCard>
 
