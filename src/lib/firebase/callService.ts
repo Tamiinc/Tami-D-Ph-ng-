@@ -432,11 +432,7 @@ export async function initiateCall(params: {
     ? 'ringing'
     : serverCheck?.availability === 'busy'
       ? 'busy'
-      : serverCheck?.availability === 'unavailable'
-        ? 'unavailable'
-        : serverCheck?.availability === 'online'
-          ? 'ringing'
-          : 'initiating';
+      : 'ringing';
 
   const nowMs = Date.now();
   const signalingMode = isGroup ? 'livekit' : 'webrtc';

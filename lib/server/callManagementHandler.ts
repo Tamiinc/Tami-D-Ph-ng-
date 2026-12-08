@@ -363,9 +363,7 @@ export async function handleCallManagementRequest(
       ? 'ringing'
       : inCall
         ? 'busy'
-        : socketOnline || firestoreOnline
-          ? 'ringing'
-          : 'unavailable';
+        : 'ringing';
 
     const livekitConfigured = Boolean(
       process.env.LIVEKIT_URL && process.env.LIVEKIT_API_KEY && process.env.LIVEKIT_API_SECRET
