@@ -1226,9 +1226,9 @@ service cloud.firestore {
     match /active_calls/{callId} {
       function isCallMember(data) {
         return isAuthenticated() && (
-          data.callerId == request.auth.uid ||
-          data.calleeId == request.auth.uid ||
-          (data.participantIds is list && request.auth.uid in data.participantIds)
+          data.get('callerId', '') == request.auth.uid ||
+          data.get('calleeId', '') == request.auth.uid ||
+          (data.get('participantIds', []) is list && request.auth.uid in data.get('participantIds', []))
         );
       }
 

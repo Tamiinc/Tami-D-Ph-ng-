@@ -529,44 +529,86 @@ export function subscribeIncomingCalls(
   userId: string,
   onCalls: (calls: CallSession[]) => void
 ): Unsubscribe {
-  const q = query(
+  const map = new Map<string, CallSession>();
+
+  const processAndEmit = () => {
+    const now = Date.now();
+    const incomingList = Array.from(map.values())
+      .filter((c) => {
+        if (c.callerId === userId) return false;
+        if (
+          c.status !== 'initiating' &&
+          c.status !== 'ringing' &&
+          c.status !== 'unavailable' &&
+          c.status !== 'accepted'
+        ) {
+          return false;
+        }
+        const createdMs =
+          typeof c.createdAtMs === 'number'
+            ? c.createdAtMs
+            : typeof c.createdAt === 'number'
+              ? c.createdAt
+              : 0;
+        if (createdMs > 0 && now - createdMs > INCOMING_CALL_MAX_AGE_MS) return false;
+        return c.calleeId === userId || (c.participantIds && c.participantIds.includes(userId));
+      })
+      .sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
+
+    const unique = Array.from(new Map(incomingList.map(c => [c.id, c])).values());
+    onCalls(unique);
+  };
+
+  const qCallee = query(
+    collection(db, CALLS_COLLECTION),
+    where('calleeId', '==', userId)
+  );
+
+  const qParticipants = query(
     collection(db, CALLS_COLLECTION),
     where('participantIds', 'array-contains', userId)
   );
 
-  return onSnapshot(
-    q,
+  const unsub1 = onSnapshot(
+    qCallee,
     (snapshot) => {
-      const now = Date.now();
-      const incomingList = snapshot.docs
-        .map((d) => ({ id: d.id, ...(d.data() as any) } as CallSession))
-        .filter((c) => {
-          if (c.callerId === userId) return false;
-          if (
-            c.status !== 'initiating' &&
-            c.status !== 'ringing' &&
-            c.status !== 'unavailable' &&
-            c.status !== 'accepted'
-          ) {
-            return false;
-          }
-          const createdMs =
-            typeof c.createdAtMs === 'number'
-              ? c.createdAtMs
-              : typeof c.createdAt === 'number'
-                ? c.createdAt
-                : 0;
-          if (createdMs > 0 && now - createdMs > INCOMING_CALL_MAX_AGE_MS) return false;
-          return c.calleeId === userId || (c.isGroup && c.participantIds?.includes(userId));
-        })
-        .sort((a, b) => (b.createdAtMs || 0) - (a.createdAtMs || 0));
-
-      onCalls(incomingList);
+      snapshot.docChanges().forEach((change) => {
+        const id = change.doc.id;
+        if (change.type === 'removed') {
+          map.delete(id);
+        } else {
+          map.set(id, { id, ...(change.doc.data() as any) } as CallSession);
+        }
+      });
+      processAndEmit();
     },
     (error) => {
-      console.warn('[Subscribe Incoming Calls Warning]:', error.message);
+      console.warn('[Subscribe Callee Calls Warning]:', error.message);
     }
   );
+
+  const unsub2 = onSnapshot(
+    qParticipants,
+    (snapshot) => {
+      snapshot.docChanges().forEach((change) => {
+        const id = change.doc.id;
+        if (change.type === 'removed') {
+          map.delete(id);
+        } else {
+          map.set(id, { id, ...(change.doc.data() as any) } as CallSession);
+        }
+      });
+      processAndEmit();
+    },
+    (error) => {
+      console.warn('[Subscribe Participant Calls Warning]:', error.message);
+    }
+  );
+
+  return () => {
+    unsub1();
+    unsub2();
+  };
 }
 
 export function subscribeCallSession(
