@@ -21,7 +21,8 @@ export interface IceConfigResult {
   iceServers: IceServerEntry[];
   turnConfigured: boolean;
   ttlSeconds: number;
-  mode: 'coturn_hmac' | 'turn_static' | 'stun_only';
+  mode: 'coturn_hmac' | 'turn_static' | 'cloudflare_turn' | 'metered_turn' | 'stun_only';
+  forceRelay?: boolean;
 }
 
 const DEFAULT_STUN_SERVERS: IceServerEntry[] = [
@@ -30,7 +31,7 @@ const DEFAULT_STUN_SERVERS: IceServerEntry[] = [
 ];
 
 /**
- * Generates ephemeral or server-authenticated WebRTC ICE/TURN configuration.
+ * Synchronous local TURN/STUN config builder (coturn HMAC-SHA1 or static TURN credentials).
  * NEVER embeds TURN secrets in client source code; always serves short-lived
  * credentials exclusively to authenticated call participants over HTTPS.
  */
@@ -43,6 +44,7 @@ export function buildIceConfigForUser(uid: string, ttlSeconds = 3600): IceConfig
   const turnSecret = (process.env.TURN_SECRET || '').trim();
   const staticUser = (process.env.TURN_USERNAME || '').trim();
   const staticPass = (process.env.TURN_CREDENTIAL || process.env.TURN_PASSWORD || '').trim();
+  const forceRelay = process.env.TURN_FORCE_RELAY === 'true';
 
   if (rawTurnUrls.length > 0 && turnSecret) {
     // coturn REST API ephemeral HMAC-SHA1 credentials (draft-uberti-behave-turn-rest-00)
@@ -62,6 +64,7 @@ export function buildIceConfigForUser(uid: string, ttlSeconds = 3600): IceConfig
       turnConfigured: true,
       ttlSeconds,
       mode: 'coturn_hmac',
+      forceRelay,
     };
   }
 
@@ -78,6 +81,7 @@ export function buildIceConfigForUser(uid: string, ttlSeconds = 3600): IceConfig
       turnConfigured: true,
       ttlSeconds,
       mode: 'turn_static',
+      forceRelay,
     };
   }
 
@@ -86,7 +90,104 @@ export function buildIceConfigForUser(uid: string, ttlSeconds = 3600): IceConfig
     turnConfigured: false,
     ttlSeconds,
     mode: 'stun_only',
+    forceRelay: false,
   };
+}
+
+/**
+ * Full async ICE/TURN resolver supporting:
+ * 1) coturn HMAC-SHA1 (`TURN_URLS` + `TURN_SECRET`)
+ * 2) Cloudflare Calls TURN (`CLOUDFLARE_TURN_KEY_ID` + `CLOUDFLARE_TURN_API_TOKEN`) — TLS/443 VPN/DNS/4G bypass
+ * 3) Metered.ca Dynamic TURN (`METERED_DOMAIN` + `METERED_SECRET_KEY`)
+ * 4) Static TURN (`TURN_URLS` + `TURN_USERNAME` + `TURN_CREDENTIAL`)
+ */
+export async function resolveIceConfigForUser(uid: string, ttlSeconds = 3600): Promise<IceConfigResult> {
+  const local = buildIceConfigForUser(uid, ttlSeconds);
+  if (local.turnConfigured) {
+    return local;
+  }
+
+  const forceRelay = process.env.TURN_FORCE_RELAY === 'true';
+
+  // Cloudflare Calls TURN API (generates short-lived `turns:turn.cloudflare.com:443?transport=tcp` + UDP/TCP relays)
+  const cfKeyId = (process.env.CLOUDFLARE_TURN_KEY_ID || '').trim();
+  const cfToken = (process.env.CLOUDFLARE_TURN_API_TOKEN || '').trim();
+  if (cfKeyId && cfToken) {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 3500);
+      const res = await fetch(
+        `https://rtc.live.cloudflare.com/v1/turn/keys/${encodeURIComponent(cfKeyId)}/credentials/generate-ice-servers`,
+        {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${cfToken}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ ttl: Math.max(300, Math.min(86400, ttlSeconds)) }),
+          signal: controller.signal,
+        }
+      );
+      clearTimeout(timer);
+      if (res.ok) {
+        const data = (await res.json().catch(() => null)) as any;
+        const cfServers = Array.isArray(data?.iceServers)
+          ? (data.iceServers as IceServerEntry[])
+          : data?.iceServers && typeof data.iceServers === 'object'
+            ? [data.iceServers as IceServerEntry]
+            : [];
+        if (cfServers.length > 0) {
+          return {
+            iceServers: [...DEFAULT_STUN_SERVERS, ...cfServers],
+            turnConfigured: true,
+            ttlSeconds,
+            mode: 'cloudflare_turn',
+            forceRelay,
+          };
+        }
+      }
+    } catch (err) {
+      logServerError('cloudflare_turn_fetch_failed', err, { uid });
+    }
+  }
+
+  // Metered.ca Dynamic TURN Credentials API
+  const meteredDomain = (process.env.METERED_DOMAIN || '').trim();
+  const meteredSecret = (process.env.METERED_SECRET_KEY || '').trim();
+  if (meteredDomain && meteredSecret) {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 3500);
+      const cleanDomain = meteredDomain.replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+      const res = await fetch(
+        `https://${cleanDomain}/api/v1/turn/credentials?apiKey=${encodeURIComponent(meteredSecret)}`,
+        { method: 'GET', signal: controller.signal }
+      );
+      clearTimeout(timer);
+      if (res.ok) {
+        const list = (await res.json().catch(() => null)) as IceServerEntry[] | null;
+        if (Array.isArray(list) && list.length > 0) {
+          const hasTurn = list.some((s) => {
+            const u = Array.isArray(s.urls) ? s.urls.join(',') : String(s.urls || '');
+            return u.includes('turn:') || u.includes('turns:');
+          });
+          if (hasTurn) {
+            return {
+              iceServers: [...DEFAULT_STUN_SERVERS, ...list],
+              turnConfigured: true,
+              ttlSeconds,
+              mode: 'metered_turn',
+              forceRelay,
+            };
+          }
+        }
+      }
+    } catch (err) {
+      logServerError('metered_turn_fetch_failed', err, { uid });
+    }
+  }
+
+  return local;
 }
 
 let vapidInitializedKey: string | null = null;

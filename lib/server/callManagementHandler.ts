@@ -22,9 +22,9 @@ import {
   type ServerCallRecord,
 } from './callSignalingServer.js';
 import {
-  buildIceConfigForUser,
   getWebPushPublicKey,
   removeUserPushSubscription,
+  resolveIceConfigForUser,
   saveUserPushSubscription,
   sendIncomingCallPushNotifications,
 } from './turnAndPushService.js';
@@ -129,7 +129,7 @@ export async function handleCallManagementRequest(
         }
       }
 
-      const iceConfig = buildIceConfigForUser(caller.uid);
+      const iceConfig = await resolveIceConfigForUser(caller.uid);
       return createJsonResponse(200, {
         ok: true,
         ...iceConfig,
@@ -368,7 +368,11 @@ export async function handleCallManagementRequest(
     const livekitConfigured = Boolean(
       process.env.LIVEKIT_URL && process.env.LIVEKIT_API_KEY && process.env.LIVEKIT_API_SECRET
     );
-    const signalingMode: 'webrtc' | 'livekit' = isGroup && livekitConfigured ? 'livekit' : 'webrtc';
+    const iceProbe = await resolveIceConfigForUser(caller.uid);
+    const signalingMode: 'webrtc' | 'livekit' =
+      (isGroup && livekitConfigured) || (!iceProbe.turnConfigured && livekitConfigured)
+        ? 'livekit'
+        : 'webrtc';
 
     const nowMs = Date.now();
     const roomName = `tami-${cleanConvId ? cleanConvId.slice(0, 10) : 'call'}-${nowMs}-${Math.random()
@@ -457,7 +461,7 @@ export async function handleCallManagementRequest(
       }
     }
 
-    const iceConfig = buildIceConfigForUser(caller.uid);
+    const iceConfig = iceProbe;
 
     logServerEvent('call_created_authoritative', {
       callId: callSession.id,

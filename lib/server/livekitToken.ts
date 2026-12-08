@@ -13,6 +13,7 @@ const SAFE_ROOM_RE = /^[a-zA-Z0-9._-]{1,128}$/;
 const ACTIVE_CALL_STATUSES = new Set([
   'initiating',
   'ringing',
+  'accepted',
   'unavailable',
   'connecting',
   'connected',

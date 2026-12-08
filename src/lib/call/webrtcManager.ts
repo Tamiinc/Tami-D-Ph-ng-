@@ -31,10 +31,11 @@ const DEFAULT_FALLBACK_ICE: RTCIceServer[] = [
 export async function fetchCallIceConfig(callId: string): Promise<{
   iceServers: RTCIceServer[];
   turnConfigured: boolean;
+  forceRelay: boolean;
 }> {
   const user = auth.currentUser;
   if (!user) {
-    return { iceServers: DEFAULT_FALLBACK_ICE, turnConfigured: false };
+    return { iceServers: DEFAULT_FALLBACK_ICE, turnConfigured: false, forceRelay: false };
   }
   try {
     const idToken = await user.getIdToken();
@@ -51,7 +52,7 @@ export async function fetchCallIceConfig(callId: string): Promise<{
     );
     window.clearTimeout(timer);
     if (!res.ok) {
-      return { iceServers: DEFAULT_FALLBACK_ICE, turnConfigured: false };
+      return { iceServers: DEFAULT_FALLBACK_ICE, turnConfigured: false, forceRelay: false };
     }
     const data = (await res.json().catch(() => null)) as any;
     const iceServers = Array.isArray(data?.iceServers) && data.iceServers.length > 0
@@ -60,9 +61,10 @@ export async function fetchCallIceConfig(callId: string): Promise<{
     return {
       iceServers,
       turnConfigured: Boolean(data?.turnConfigured),
+      forceRelay: Boolean(data?.forceRelay),
     };
   } catch {
-    return { iceServers: DEFAULT_FALLBACK_ICE, turnConfigured: false };
+    return { iceServers: DEFAULT_FALLBACK_ICE, turnConfigured: false, forceRelay: false };
   }
 }
 
@@ -99,6 +101,8 @@ export class WebRtcCallSession {
   private currentFacingMode: 'user' | 'environment' = 'user';
   private screenStream: MediaStream | null = null;
   private turnConfigured = false;
+  private iceServers: RTCIceServer[] = DEFAULT_FALLBACK_ICE;
+  private switchedToRelayFallback = false;
 
   constructor(params: {
     callId: string;
@@ -139,16 +143,19 @@ export class WebRtcCallSession {
       return;
     }
 
-    const [{ iceServers, turnConfigured }] = await Promise.all([
+    const [{ iceServers, turnConfigured, forceRelay }] = await Promise.all([
       fetchCallIceConfig(this.callId),
       callSignalingClient.joinCall(this.callId),
     ]);
     this.turnConfigured = turnConfigured;
+    this.iceServers = iceServers;
+    this.switchedToRelayFallback = Boolean(forceRelay && turnConfigured);
 
     if (this.destroyed) return;
 
     const pc = new RTCPeerConnection({
       iceServers,
+      iceTransportPolicy: forceRelay && turnConfigured ? 'relay' : 'all',
       iceCandidatePoolSize: 8,
     });
     this.pc = pc;
@@ -581,6 +588,18 @@ export class WebRtcCallSession {
         return;
       }
       this.iceRestartCount += 1;
+      // When VPN / Private DNS / carrier firewall drops UDP P2P, force TURN relay (TLS/443) automatically
+      if (this.turnConfigured && !this.switchedToRelayFallback && typeof this.pc.setConfiguration === 'function') {
+        try {
+          this.switchedToRelayFallback = true;
+          this.pc.setConfiguration({
+            iceServers: this.iceServers,
+            iceTransportPolicy: 'relay',
+          });
+        } catch {
+          // Non-fatal
+        }
+      }
       if (typeof this.pc.restartIce === 'function') {
         try {
           this.pc.restartIce();
