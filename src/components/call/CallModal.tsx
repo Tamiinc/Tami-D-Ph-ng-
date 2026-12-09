@@ -382,8 +382,11 @@ export function CallModal({ call, onClose, diagnosticOverride }: CallModalProps)
           if (
             primaryName === 'OverconstrainedError' ||
             primaryName === 'ConstraintNotSatisfiedError' ||
-            primaryName === 'AbortError'
+            primaryName === 'AbortError' ||
+            primaryName === 'NotReadableError' ||
+            primaryName === 'TrackStartError'
           ) {
+            await new Promise((r) => window.setTimeout(r, 280));
             stream = await navigator.mediaDevices.getUserMedia({
               video: true,
               audio: false,
@@ -840,9 +843,19 @@ export function CallModal({ call, onClose, diagnosticOverride }: CallModalProps)
       Boolean(call.isGroup && callState.signalingMode !== 'webrtc');
 
     if (!useLiveKitSfu) {
-      // Native 1-1 WebRTC + Socket.IO + Firestore + coturn TURN Engine
-      const hadPreview = Boolean(localPreviewStreamRef.current);
-      stopLocalPreviewStream();
+      // Native 1-1 WebRTC + Socket.IO + Firestore + TURN Engine
+      // Hand off live preview stream directly to WebRtcCallSession so Windows webcam hardware is never stopped & re-locked mid-call
+      const previewStream = localPreviewStreamRef.current;
+      const hasLivePreview = Boolean(
+        previewStream &&
+          previewStream.getVideoTracks().some((t) => t.readyState === 'live')
+      );
+      if (hasLivePreview) {
+        localPreviewStreamRef.current = null;
+      } else {
+        stopLocalPreviewStream();
+      }
+      const hadPreview = Boolean(previewStream) && !hasLivePreview;
       const rtc = new WebRtcCallSession({
         callId: callState.id,
         localUid: currentUser.id,
@@ -958,12 +971,22 @@ export function CallModal({ call, onClose, diagnosticOverride }: CallModalProps)
       webrtcRef.current = rtc;
       const startWebRtc = async () => {
         if (hadPreview) {
-          await new Promise((r) => window.setTimeout(r, 90));
+          await new Promise((r) => window.setTimeout(r, 280));
         }
-        if (isTerminatedOrUnmountedRef.current || webrtcRef.current !== rtc) return;
+        if (isTerminatedOrUnmountedRef.current || webrtcRef.current !== rtc) {
+          if (hasLivePreview && previewStream) {
+            previewStream.getTracks().forEach((t) => {
+              try {
+                t.stop();
+              } catch {}
+            });
+          }
+          return;
+        }
         await rtc.start({
           initialVideo: Boolean(call.isVideo && !camOffRef.current),
           initialMicMuted: micMutedRef.current,
+          existingPreviewStream: hasLivePreview ? previewStream : null,
         });
       };
       void startWebRtc();
@@ -1089,7 +1112,11 @@ export function CallModal({ call, onClose, diagnosticOverride }: CallModalProps)
         }
 
         if (!camOffRef.current) {
+          const hadLiveKitPreview = Boolean(localPreviewStreamRef.current);
           stopLocalPreviewStream();
+          if (hadLiveKitPreview) {
+            await new Promise((r) => window.setTimeout(r, 260));
+          }
           try {
             await room.localParticipant.setCameraEnabled(true);
             const camPub = room.localParticipant.getTrackPublication(Track.Source.Camera);
@@ -1412,9 +1439,13 @@ export function CallModal({ call, onClose, diagnosticOverride }: CallModalProps)
         if (localVideoRef.current) localVideoRef.current.srcObject = null;
         return;
       }
+      const hadPreview = Boolean(localPreviewStreamRef.current);
       stopLocalPreviewStream();
       setCamOff(false);
       try {
+        if (hadPreview) {
+          await new Promise((r) => window.setTimeout(r, 260));
+        }
         const ok = await webrtcRef.current.setCameraEnabled(true);
         if (ok) {
           setCameraPermissionState('granted');
@@ -1485,7 +1516,11 @@ export function CallModal({ call, onClose, diagnosticOverride }: CallModalProps)
     setCamOff(false);
     if (webrtcRef.current) {
       try {
+        const hadPreview = Boolean(localPreviewStreamRef.current);
         stopLocalPreviewStream();
+        if (hadPreview) {
+          await new Promise((r) => window.setTimeout(r, 260));
+        }
         const ok = await webrtcRef.current.setCameraEnabled(true);
         setCameraPermissionState(ok ? 'granted' : 'unavailable');
         if (ok) {

@@ -125,6 +125,7 @@ export function subscribeUserConversations(
             disappearingUpdatedAtMs: data.disappearingUpdatedAtMs || undefined,
             disappearingUpdatedBy: data.disappearingUpdatedBy || undefined,
             lockedByUsers: data.lockedByUsers || undefined,
+            isSecret: Boolean(data.isSecret || d.id.startsWith('sec_')),
             messages: (data.messages || []).map((m: any, idx: number) => ({
               id: m.id || `msg-${idx}`,
               senderId: m.senderId,
@@ -178,6 +179,7 @@ export function subscribeUserConversations(
               deletedBy: m.deletedBy || undefined,
               deletedByRole: m.deletedByRole || undefined,
               deletedAtMs: typeof m.deletedAtMs === 'number' ? m.deletedAtMs : undefined,
+              editedAtMs: typeof m.editedAtMs === 'number' ? m.editedAtMs : undefined,
               mentionsEveryone: Boolean(m.mentionsEveryone),
               callEvent: m.callEvent || undefined,
             })),
@@ -279,6 +281,7 @@ export function subscribeConversationMessages(
           deletedBy: m.deletedBy || undefined,
           deletedByRole: m.deletedByRole || undefined,
           deletedAtMs: typeof m.deletedAtMs === 'number' ? m.deletedAtMs : undefined,
+          editedAtMs: typeof m.editedAtMs === 'number' ? m.editedAtMs : undefined,
           mentionsEveryone: Boolean(m.mentionsEveryone),
           callEvent: m.callEvent || undefined,
         };
@@ -363,6 +366,85 @@ export async function createOrOpenDirectConversation(
       disappearingSeconds: 0,
       lockedByUsers: {},
       lastMessage: 'Bắt đầu cuộc trò chuyện mới trên Tami Chat',
+      lastMessageAt: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
+      updatedAtMs: nowMs,
+      unreadCounts: {
+        [selfUid]: 0,
+        [peerUser.id]: 0,
+      },
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+
+    return deterministicId;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, `${CONVERSATIONS_COLLECTION}/${deterministicId}`);
+  }
+}
+
+/**
+ * Creates or opens a dedicated Secret Conversation (`sec_{uidA}_{uidB}`) with per-participant access control,
+ * session lock support, and default disappearing timer (honestly labelled without claiming unverified E2EE).
+ */
+export async function createOrOpenSecretConversation(
+  currentUser: UserProfile,
+  peerUser: UserProfile
+): Promise<string> {
+  if (currentUser.account_status && currentUser.account_status !== 'active') {
+    throw new Error('Tài khoản của bạn hiện đang tạm ngưng hoặc chờ xóa.');
+  }
+  if (peerUser.account_status && peerUser.account_status !== 'active') {
+    throw new Error('Không thể khởi tạo hội thoại bí mật với tài khoản không khả dụng.');
+  }
+
+  await auth.authStateReady();
+  const selfUid = auth.currentUser?.uid || currentUser.id;
+  const sortedIds = [selfUid, peerUser.id].sort();
+  const deterministicId = `sec_${sortedIds[0]}_${sortedIds[1]}`;
+  const docRef = doc(db, CONVERSATIONS_COLLECTION, deterministicId);
+
+  try {
+    let snapExists = false;
+    try {
+      const snap = await getDoc(docRef);
+      snapExists = snap.exists();
+    } catch (readErr: any) {
+      if (readErr?.code === 'permission-denied') {
+        snapExists = false;
+      } else {
+        throw readErr;
+      }
+    }
+
+    if (snapExists) {
+      return deterministicId;
+    }
+
+    const nowMs = Date.now();
+    await setDoc(docRef, {
+      participantIds: sortedIds,
+      participantDetails: {
+        [selfUid]: {
+          uid: selfUid,
+          name: currentUser.name,
+          username: currentUser.username,
+          avatarUrl: currentUser.avatarUrl || null,
+          roleLabel: currentUser.roleLabel || 'Thành viên',
+        },
+        [peerUser.id]: {
+          uid: peerUser.id,
+          name: peerUser.name,
+          username: peerUser.username,
+          avatarUrl: peerUser.avatarUrl || null,
+          roleLabel: peerUser.roleLabel || 'Thành viên',
+        },
+      },
+      isGroup: false,
+      isSecret: true,
+      e2eeEnabled: false,
+      disappearingSeconds: 3600,
+      lockedByUsers: {},
+      lastMessage: 'Hội thoại bí mật (tự hủy 1 giờ)',
       lastMessageAt: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
       updatedAtMs: nowMs,
       unreadCounts: {
@@ -487,7 +569,7 @@ export async function sendFirestoreMessage(payload: SendMessagePayload): Promise
   }
   const senderUid = auth.currentUser?.uid || sender.id;
   const convRef = doc(db, CONVERSATIONS_COLLECTION, conversationId);
-  if (!isSystemNotice && conversationId.startsWith('dm_')) {
+  if (!isSystemNotice && (conversationId.startsWith('dm_') || conversationId.startsWith('sec_'))) {
     const convPreSnap = await getDoc(convRef).catch(() => null);
     const pIds: string[] = Array.isArray(convPreSnap?.data()?.participantIds)
       ? convPreSnap!.data()!.participantIds
@@ -896,6 +978,10 @@ export async function updateUserConversationPref(
   };
   if (typeof patch.hidden === 'boolean') sanitizedPatch.hidden = patch.hidden;
   if (typeof patch.muted === 'boolean') sanitizedPatch.muted = patch.muted;
+  if (typeof patch.pinned === 'boolean') sanitizedPatch.pinned = patch.pinned;
+  if (typeof patch.pinnedAtMs === 'number') sanitizedPatch.pinnedAtMs = patch.pinnedAtMs;
+  if (typeof patch.favorite === 'boolean') sanitizedPatch.favorite = patch.favorite;
+  if (typeof patch.favoriteAtMs === 'number') sanitizedPatch.favoriteAtMs = patch.favoriteAtMs;
   if (typeof patch.clearedAtMs === 'number') sanitizedPatch.clearedAtMs = patch.clearedAtMs;
   if (typeof patch.deletedAtMs === 'number') sanitizedPatch.deletedAtMs = patch.deletedAtMs;
   if (typeof patch.markedReadAtMs === 'number') sanitizedPatch.markedReadAtMs = patch.markedReadAtMs;
@@ -911,6 +997,97 @@ export async function updateUserConversationPref(
     },
     { merge: true }
   );
+}
+
+/**
+ * Edits an existing non-deleted, non-encrypted message authored by the current user.
+ */
+export async function editFirestoreMessage(
+  conversationId: string,
+  messageId: string,
+  newContent: string
+): Promise<void> {
+  const clean = newContent.trim();
+  if (!clean || !conversationId || conversationId.startsWith('conv-') || !messageId) {
+    throw new Error('Nội dung chỉnh sửa không hợp lệ.');
+  }
+  await auth.authStateReady();
+  const uid = auth.currentUser?.uid;
+  if (!uid) throw new Error('AUTH_REQUIRED');
+
+  const msgRef = doc(db, CONVERSATIONS_COLLECTION, conversationId, 'messages', messageId);
+  const msgSnap = await getDoc(msgRef);
+  if (!msgSnap.exists()) {
+    throw new Error('Tin nhắn không tồn tại.');
+  }
+  const msgData = msgSnap.data();
+  if (msgData.senderId !== uid) {
+    throw new Error('Bạn chỉ có thể chỉnh sửa tin nhắn của chính mình.');
+  }
+  if (msgData.isDeleted || msgData.isSystemNotice || msgData.isEncrypted) {
+    throw new Error('Tin nhắn này không thể chỉnh sửa.');
+  }
+
+  const nowMs = Date.now();
+  await updateDoc(msgRef, {
+    content: clean.slice(0, 10000),
+    editedAtMs: nowMs,
+    updatedAt: serverTimestamp(),
+  });
+}
+
+/**
+ * Recalls (soft-deletes for everyone) ONLY messages where the current user is the sender
+ * or an authorized group moderator (`owner`/`deputy`/`admin`). Never touches unauthorized peer messages.
+ */
+export async function recallAuthorizedMessagesInConversation(params: {
+  conversationId: string;
+  currentUserId: string;
+  isGroup: boolean;
+  isModerator: boolean;
+  messages: ChatMessage[];
+}): Promise<{ recalledCount: number; skippedCount: number }> {
+  const { conversationId, currentUserId, isGroup, isModerator, messages } = params;
+  if (!conversationId || conversationId.startsWith('conv-')) {
+    return { recalledCount: 0, skippedCount: 0 };
+  }
+  await auth.authStateReady();
+  const uid = auth.currentUser?.uid || currentUserId;
+  const targets = messages.filter(
+    (m) =>
+      !m.isDeleted &&
+      !m.isSystemNotice &&
+      !m.id.startsWith('temp-') &&
+      (m.senderId === uid || (isGroup && isModerator))
+  );
+  const skippedCount = messages.filter((m) => !m.isDeleted && !m.isSystemNotice).length - targets.length;
+  let recalledCount = 0;
+  const nowMs = Date.now();
+  for (const m of targets) {
+    try {
+      await updateDoc(doc(db, CONVERSATIONS_COLLECTION, conversationId, 'messages', m.id), {
+        isDeleted: true,
+        deletedBy: uid,
+        deletedAtMs: nowMs,
+        content: 'Tin nhắn đã được thu hồi',
+        mediaUrl: null,
+        mediaStoragePath: null,
+      });
+      recalledCount += 1;
+    } catch {
+      // Ignore unauthorized or concurrently updated doc
+    }
+  }
+  if (recalledCount > 0) {
+    try {
+      await updateDoc(doc(db, CONVERSATIONS_COLLECTION, conversationId), {
+        lastMessage: 'Tin nhắn đã được thu hồi',
+        updatedAtMs: nowMs,
+        updatedAt: serverTimestamp(),
+      });
+    } catch {}
+  }
+  return { recalledCount, skippedCount };
 }
 
 export interface HiddenChatPinConfig {

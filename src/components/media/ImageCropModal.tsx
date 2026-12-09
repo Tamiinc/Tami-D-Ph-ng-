@@ -13,6 +13,7 @@ interface ImageCropModalProps {
   outputWidth?: number;
   initialFile?: File | null;
   initialImageUrl?: string | null;
+  darkSurface?: boolean;
   onSaveCropped: (blob: Blob, onProgress: (pct: number) => void) => Promise<void>;
 }
 
@@ -25,6 +26,7 @@ export function ImageCropModal({
   outputWidth = 1024,
   initialFile = null,
   initialImageUrl = null,
+  darkSurface = false,
   onSaveCropped,
 }: ImageCropModalProps) {
   const [imageUrl, setImageUrl] = useState<string | null>(null);
@@ -201,7 +203,7 @@ export function ImageCropModal({
   };
 
   return (
-    <Modal open={open} onClose={onClose} title={title} maxWidthClass="max-w-xl">
+    <Modal open={open} onClose={onClose} title={title} maxWidthClass="max-w-xl" darkSurface={darkSurface}>
       <div className="space-y-4">
         <input
           ref={fileInputRef}

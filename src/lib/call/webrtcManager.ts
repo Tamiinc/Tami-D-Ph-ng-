@@ -24,8 +24,16 @@ export interface WebRtcSessionCallbacks {
 }
 
 const DEFAULT_FALLBACK_ICE: RTCIceServer[] = [
-  { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
-  { urls: ['stun:stun.cloudflare.com:3478'] },
+  {
+    urls: [
+      'stun:stun.l.google.com:19302',
+      'stun:stun1.l.google.com:19302',
+      'stun:stun.cloudflare.com:3478',
+      'stun:stun.relay.metered.ca:80',
+      'stun:stun.nextcloud.com:443',
+      'stun:stun.voip.blackberry.com:3478',
+    ],
+  },
 ];
 
 export async function fetchCallIceConfig(callId: string): Promise<{
@@ -133,7 +141,11 @@ export class WebRtcCallSession {
     return this.turnConfigured;
   }
 
-  async start(options: { initialVideo: boolean; initialMicMuted?: boolean }): Promise<void> {
+  async start(options: {
+    initialVideo: boolean;
+    initialMicMuted?: boolean;
+    existingPreviewStream?: MediaStream | null;
+  }): Promise<void> {
     if (this.destroyed) return;
     this.sessionStartMs = Date.now();
     this.initialMediaReady = false;
@@ -221,7 +233,7 @@ export class WebRtcCallSession {
       if (this.destroyed) return;
       const state = pc.connectionState;
       this.callbacks.onConnectionStateChange(state);
-      if (state === 'failed' && this.iceRestartCount >= 3) {
+      if (state === 'failed' && this.iceRestartCount >= 6) {
         this.callbacks.onError(
           this.turnConfigured
             ? 'Kết nối WebRTC bị gián đoạn do mạng hoặc tường lửa không ổn định.'
@@ -237,11 +249,31 @@ export class WebRtcCallSession {
 
     // Acquire microphone + optional camera BEFORE sending offer/answer
     await this.acquireInitialMedia(options);
-    if (this.destroyed) return;
+    if (this.destroyed) {
+      options.existingPreviewStream?.getTracks().forEach((t) => {
+        try {
+          t.stop();
+        } catch {}
+      });
+      return;
+    }
 
     for (const track of this.localStream.getTracks()) {
       pc.addTrack(track, this.localStream);
     }
+
+    // Guarantee non-empty m= lines in SDP even when microphone or camera failed/missing
+    if (this.localStream.getAudioTracks().length === 0) {
+      try {
+        pc.addTransceiver('audio', { direction: 'recvonly' });
+      } catch {}
+    }
+    if (options.initialVideo && this.localStream.getVideoTracks().length === 0) {
+      try {
+        pc.addTransceiver('video', { direction: 'recvonly' });
+      } catch {}
+    }
+
     this.initialMediaReady = true;
 
     // Process any buffered offers received while getUserMedia permission prompt was open
@@ -265,8 +297,10 @@ export class WebRtcCallSession {
   private async acquireInitialMedia(options: {
     initialVideo: boolean;
     initialMicMuted?: boolean;
+    existingPreviewStream?: MediaStream | null;
   }): Promise<void> {
     if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+      options.existingPreviewStream?.getTracks().forEach((t) => t.stop());
       this.callbacks.onError('Trình duyệt không hỗ trợ truy cập Micro/Camera.', true);
       return;
     }
@@ -276,6 +310,46 @@ export class WebRtcCallSession {
       noiseSuppression: true,
       autoGainControl: true,
     };
+
+    const previewVideoTracks =
+      options.initialVideo && options.existingPreviewStream
+        ? options.existingPreviewStream.getVideoTracks().filter((t) => t.readyState === 'live')
+        : [];
+
+    // Fast path: reuse already-acquired hardware camera preview track (prevents Windows webcam lock errors)
+    if (previewVideoTracks.length > 0) {
+      const combined = new MediaStream();
+      previewVideoTracks.forEach((t) => combined.addTrack(t));
+      try {
+        const audioStream = await navigator.mediaDevices.getUserMedia({
+          audio: audioConstraints,
+          video: false,
+        }).catch(() =>
+          navigator.mediaDevices.getUserMedia({ audio: true, video: false })
+        );
+        audioStream.getAudioTracks().forEach((t) => {
+          if (options.initialMicMuted) t.enabled = false;
+          combined.addTrack(t);
+        });
+      } catch (micErr: any) {
+        this.callbacks.onError(
+          micErr?.name === 'NotAllowedError'
+            ? 'Bạn đã từ chối quyền Micro. Hãy cấp quyền Micro trong trình duyệt.'
+            : 'Không tìm thấy hoặc không thể truy cập Micro thiết bị.',
+          false
+        );
+      }
+      this.localStream = combined;
+      this.callbacks.onLocalStream(this.localStream);
+      return;
+    }
+
+    // Release any stale non-live preview tracks cleanly before opening devices
+    options.existingPreviewStream?.getTracks().forEach((t) => {
+      try {
+        t.stop();
+      } catch {}
+    });
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
@@ -297,13 +371,45 @@ export class WebRtcCallSession {
       this.callbacks.onLocalStream(this.localStream);
       return;
     } catch (err: any) {
+      const errName = String(err?.name || '');
+      // On Windows/USB webcams, NotReadableError/TrackStartError/AbortError/Overconstrained often recovers with simple {video:true} after brief settle
+      if (
+        options.initialVideo &&
+        (errName === 'NotReadableError' ||
+          errName === 'TrackStartError' ||
+          errName === 'AbortError' ||
+          errName === 'OverconstrainedError' ||
+          errName === 'ConstraintNotSatisfiedError')
+      ) {
+        await new Promise((r) => window.setTimeout(r, 280));
+        if (this.destroyed) return;
+        try {
+          const retryStream = await navigator.mediaDevices.getUserMedia({
+            audio: audioConstraints,
+            video: true,
+          });
+          if (options.initialMicMuted) {
+            retryStream.getAudioTracks().forEach((t) => {
+              t.enabled = false;
+            });
+          }
+          this.localStream = retryStream;
+          this.callbacks.onLocalStream(this.localStream);
+          return;
+        } catch {
+          // Fall through to audio-only recovery
+        }
+      }
+
       // If video failed (e.g. camera denied/busy), retry audio-only so call continues cleanly
       if (options.initialVideo) {
         try {
           const audioOnly = await navigator.mediaDevices.getUserMedia({
             audio: audioConstraints,
             video: false,
-          });
+          }).catch(() =>
+            navigator.mediaDevices.getUserMedia({ audio: true, video: false })
+          );
           if (options.initialMicMuted) {
             audioOnly.getAudioTracks().forEach((t) => {
               t.enabled = false;
@@ -329,12 +435,27 @@ export class WebRtcCallSession {
         }
       }
 
-      this.callbacks.onError(
-        err?.name === 'NotAllowedError'
-          ? 'Bạn đã từ chối quyền Micro. Hãy cấp quyền Micro trong trình duyệt.'
-          : 'Không thể khởi tạo Micro thiết bị.',
-        false
-      );
+      try {
+        const basicAudio = await navigator.mediaDevices.getUserMedia({
+          audio: true,
+          video: false,
+        });
+        if (options.initialMicMuted) {
+          basicAudio.getAudioTracks().forEach((t) => {
+            t.enabled = false;
+          });
+        }
+        this.localStream = basicAudio;
+        this.callbacks.onLocalStream(this.localStream);
+        return;
+      } catch {
+        this.callbacks.onError(
+          err?.name === 'NotAllowedError'
+            ? 'Bạn đã từ chối quyền Micro. Hãy cấp quyền Micro trong trình duyệt.'
+            : 'Không thể khởi tạo Micro thiết bị.',
+          false
+        );
+      }
     }
   }
 
@@ -403,9 +524,7 @@ export class WebRtcCallSession {
             this.processedFirestoreSignalIds.add(change.doc.id);
             const data = change.doc.data() as any;
             if (data.fromUid === this.localUid || data.toUid !== this.localUid) continue;
-            if (typeof data.createdAtMs === 'number' && data.createdAtMs < this.sessionStartMs - 180_000) {
-              continue;
-            }
+            // Accept signals regardless of device clock skew across countries/VPNs
             const sdp = data.payload?.sdp || data.sdp;
             const candidate = data.payload?.candidate || data.candidate;
             if (data.type === 'offer' || data.type === 'answer') {
@@ -418,6 +537,8 @@ export class WebRtcCallSession {
                 camOff: Boolean(data.payload.camOff),
                 screenSharing: Boolean(data.payload.screenSharing),
               });
+            } else if (data.type === 'ice_restart_request' && !this.polite) {
+              void this.negotiateOffer(true);
             }
           }
         },
@@ -431,7 +552,7 @@ export class WebRtcCallSession {
   }
 
   private async writeFirestoreSignal(
-    type: 'offer' | 'answer' | 'ice' | 'media_state',
+    type: 'offer' | 'answer' | 'ice' | 'media_state' | 'ice_restart_request',
     payload: Record<string, unknown>
   ) {
     if (this.destroyed) return;
@@ -565,19 +686,19 @@ export class WebRtcCallSession {
         this.pc.iceConnectionState === 'checking' ||
         this.pc.iceConnectionState === 'new'
       ) {
-        if (!this.turnConfigured) {
+        if (!this.turnConfigured && this.iceRestartCount >= 2) {
           this.callbacks.onError(
-            'Đang chờ kết nối P2P qua mạng khác nhau. Nếu đứng lâu không nghe tiếng, hãy thử dùng chung Wi-Fi hoặc cấu hình TURN server.',
+            'Đang thử thiết lập kết nối P2P qua mạng khác nhau/VPN.',
             false
           );
         }
         this.scheduleIceRestart(200);
       }
-    }, 10_000);
+    }, 4_500);
   }
 
   private scheduleIceRestart(delayMs: number) {
-    if (this.destroyed || this.iceRestartTimer !== null || this.iceRestartCount >= 3) return;
+    if (this.destroyed || this.iceRestartTimer !== null || this.iceRestartCount >= 6) return;
     this.iceRestartTimer = window.setTimeout(() => {
       this.iceRestartTimer = null;
       if (this.destroyed || !this.pc) return;
@@ -588,13 +709,18 @@ export class WebRtcCallSession {
         return;
       }
       this.iceRestartCount += 1;
-      // When VPN / Private DNS / carrier firewall drops UDP P2P, force TURN relay (TLS/443) automatically
-      if (this.turnConfigured && !this.switchedToRelayFallback && typeof this.pc.setConfiguration === 'function') {
+      // When VPN / Private DNS / carrier firewall drops UDP P2P, toggle between TURN relay (TLS/443) and all automatically
+      if (this.turnConfigured && typeof this.pc.setConfiguration === 'function') {
         try {
-          this.switchedToRelayFallback = true;
+          const nextPolicy: RTCIceTransportPolicy = !this.switchedToRelayFallback
+            ? 'relay'
+            : this.iceRestartCount % 2 === 1
+              ? 'all'
+              : 'relay';
+          this.switchedToRelayFallback = nextPolicy === 'relay';
           this.pc.setConfiguration({
             iceServers: this.iceServers,
-            iceTransportPolicy: 'relay',
+            iceTransportPolicy: nextPolicy,
           });
         } catch {
           // Non-fatal
@@ -607,6 +733,10 @@ export class WebRtcCallSession {
       }
       if (!this.polite) {
         void this.negotiateOffer(true);
+      } else {
+        void this.writeFirestoreSignal('ice_restart_request', {
+          attempt: this.iceRestartCount,
+        });
       }
     }, delayMs);
   }
@@ -781,8 +911,12 @@ export class WebRtcCallSession {
       if (
         errName === 'OverconstrainedError' ||
         errName === 'ConstraintNotSatisfiedError' ||
-        errName === 'AbortError'
+        errName === 'AbortError' ||
+        errName === 'NotReadableError' ||
+        errName === 'TrackStartError'
       ) {
+        await new Promise((r) => window.setTimeout(r, 280));
+        if (this.destroyed) return false;
         camStream = await navigator.mediaDevices.getUserMedia({
           video: true,
           audio: false,

@@ -141,7 +141,7 @@ export function TamiPcWelcomeScreen({
     >
       {/* Top Welcome Title & Subtitle */}
       <div className="w-full max-w-xl text-center space-y-2 pt-2 sm:pt-4">
-        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-black/[0.04] dark:bg-white/[0.06] border border-black/[0.06] dark:border-white/[0.08] backdrop-blur-md text-xs font-semibold text-[var(--tami-text-secondary)] shadow-sm">
+        <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/[0.06] border border-white/[0.08] backdrop-blur-md text-xs font-semibold text-[#B8BFD0] shadow-sm">
           <Monitor strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5 text-[#FF6500]" />
           <span>{dict.tamiPc.desktopAppBadge}</span>
         </div>
@@ -167,7 +167,7 @@ export function TamiPcWelcomeScreen({
           onClick={prevSlide}
           aria-label={dict.tamiPc.prevSlide}
           title={dict.tamiPc.prevSlide}
-          className="absolute -left-2 sm:-left-6 top-1/2 -translate-y-1/2 z-20 w-10 h-10 rounded-full bg-black/10 dark:bg-white/10 hover:bg-black/20 dark:hover:bg-white/20 active:scale-95 border border-black/10 dark:border-white/15 backdrop-blur-xl flex items-center justify-center text-[var(--tami-text-primary)] transition-all shadow-md group"
+          className="absolute -left-2 sm:-left-6 top-1/2 -translate-y-1/2 z-20 w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 active:scale-95 border border-white/15 backdrop-blur-xl flex items-center justify-center text-[#F4F6FB] transition-all shadow-md group"
         >
           <ChevronLeft
             strokeWidth={TAMI_ICON_STROKE}
@@ -181,7 +181,7 @@ export function TamiPcWelcomeScreen({
           onClick={nextSlide}
           aria-label={dict.tamiPc.nextSlide}
           title={dict.tamiPc.nextSlide}
-          className="absolute -right-2 sm:-right-6 top-1/2 -translate-y-1/2 z-20 w-10 h-10 rounded-full bg-black/10 dark:bg-white/10 hover:bg-black/20 dark:hover:bg-white/20 active:scale-95 border border-black/10 dark:border-white/15 backdrop-blur-xl flex items-center justify-center text-[var(--tami-text-primary)] transition-all shadow-md group"
+          className="absolute -right-2 sm:-right-6 top-1/2 -translate-y-1/2 z-20 w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 active:scale-95 border border-white/15 backdrop-blur-xl flex items-center justify-center text-[#F4F6FB] transition-all shadow-md group"
         >
           <ChevronRight
             strokeWidth={TAMI_ICON_STROKE}
@@ -213,7 +213,7 @@ export function TamiPcWelcomeScreen({
 
               {/* Text Rendered as Actual Text in DOM (Strictly non-wrapped / single line where appropriate) */}
               <div className="mt-3 sm:mt-5 space-y-1.5 max-w-lg">
-                <h2 className="text-lg sm:text-xl font-bold tracking-tight text-[#0068FF] dark:text-[#60A5FA] whitespace-nowrap">
+                <h2 className="text-lg sm:text-xl font-bold tracking-tight text-[#60A5FA] whitespace-nowrap">
                   {activeSlide.title}
                 </h2>
                 <p className="text-sm sm:text-base font-semibold text-[var(--tami-text-primary)] whitespace-nowrap">
@@ -249,7 +249,7 @@ export function TamiPcWelcomeScreen({
                 className={`transition-all duration-300 rounded-full ${
                   isActive
                     ? 'w-7 h-2 bg-gradient-to-r from-[#FF1600] via-[#FF6500] to-[#FFB300] shadow-[0_0_12px_rgba(255,101,0,0.6)]'
-                    : 'w-2 h-2 bg-black/20 dark:bg-white/20 hover:bg-black/35 dark:hover:bg-white/40'
+                    : 'w-2 h-2 bg-white/20 hover:bg-white/40'
                 }`}
               />
             );

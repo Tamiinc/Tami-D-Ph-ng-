@@ -464,6 +464,90 @@ async function runTestSuite() {
     );
   }
 
+  // Scenario 18: Cross-Network / VPN / Private-DNS STUN+TURN & ICE Restart Signaling
+  {
+    const { buildIceConfigForUser, resolveIceConfigForUser } = await import(
+      '../lib/server/turnAndPushService.js'
+    );
+    const prevIdent = process.env.XIRSYS_IDENT;
+    const prevSecret = process.env.XIRSYS_SECRET;
+    const prevChan = process.env.XIRSYS_CHANNEL;
+    const prevTurnUrls = process.env.TURN_URLS;
+    const prevCfId = process.env.CLOUDFLARE_TURN_TOKEN_ID;
+    const prevMetered = process.env.METERED_DOMAIN;
+    const prevFetch = globalThis.fetch;
+
+    delete process.env.XIRSYS_IDENT;
+    delete process.env.XIRSYS_SECRET;
+    delete process.env.XIRSYS_CHANNEL;
+    delete process.env.TURN_URLS;
+    delete process.env.CLOUDFLARE_TURN_TOKEN_ID;
+    delete process.env.METERED_DOMAIN;
+
+    const fallbackIce = buildIceConfigForUser('uid_cross_net_1');
+    const allStunUrls = fallbackIce.iceServers.flatMap((s) =>
+      Array.isArray(s.urls) ? s.urls : [s.urls]
+    );
+    const hasFirewallBypassPorts =
+      allStunUrls.some((u) => u.includes(':80')) &&
+      allStunUrls.some((u) => u.includes(':443')) &&
+      allStunUrls.some((u) => u.includes(':19302'));
+
+    process.env.XIRSYS_IDENT = 'tami_ident';
+    process.env.XIRSYS_SECRET = 'tami_secret';
+    process.env.XIRSYS_CHANNEL = 'tami_channel';
+
+    let xirsysIce: Awaited<ReturnType<typeof resolveIceConfigForUser>>;
+    try {
+      globalThis.fetch = (async () =>
+        new Response(
+          JSON.stringify({
+            v: {
+              iceServers: [
+                {
+                  urls: [
+                    'turn:global.xirsys.net:3478?transport=udp',
+                    'turns:global.xirsys.net:443?transport=tcp',
+                  ],
+                  username: 'tami_turn_u',
+                  credential: 'tami_turn_p',
+                },
+              ],
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )) as typeof fetch;
+
+      xirsysIce = await resolveIceConfigForUser('uid_cross_net_1');
+    } finally {
+      globalThis.fetch = prevFetch;
+      if (prevIdent === undefined) delete process.env.XIRSYS_IDENT;
+      else process.env.XIRSYS_IDENT = prevIdent;
+      if (prevSecret === undefined) delete process.env.XIRSYS_SECRET;
+      else process.env.XIRSYS_SECRET = prevSecret;
+      if (prevChan === undefined) delete process.env.XIRSYS_CHANNEL;
+      else process.env.XIRSYS_CHANNEL = prevChan;
+      if (prevTurnUrls !== undefined) process.env.TURN_URLS = prevTurnUrls;
+      if (prevCfId !== undefined) process.env.CLOUDFLARE_TURN_TOKEN_ID = prevCfId;
+      if (prevMetered !== undefined) process.env.METERED_DOMAIN = prevMetered;
+    }
+
+    const xirsysHasRelay = xirsysIce.iceServers.some((s) => {
+      const urls = Array.isArray(s.urls) ? s.urls.join(',') : String(s.urls || '');
+      return urls.includes('turn:') || urls.includes('turns:');
+    });
+
+    assert(
+      hasFirewallBypassPorts &&
+        xirsysIce.mode === 'xirsys_turn' &&
+        xirsysIce.turnConfigured === true &&
+        xirsysHasRelay,
+      18,
+      'Cross-Network / VPN / Private-DNS - Multi-Port STUN & Xirsys TURN Mode',
+      'Provides :80/:443/:19302 STUN firewall bypass and resolves Xirsys relay servers into xirsys_turn mode when XIRSYS_* env vars are set.'
+    );
+  }
+
   console.log('-----------------------------------------------------------------');
   let passCount = 0;
   for (const r of results) {

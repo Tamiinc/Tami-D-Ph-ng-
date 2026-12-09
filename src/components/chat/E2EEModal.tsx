@@ -137,7 +137,7 @@ export function E2EEModal({
   };
 
   return (
-    <Modal open={open} onClose={onClose} title="Mã hóa đầu cuối (E2EE)">
+    <Modal open={open} onClose={onClose} title="Mã hóa đầu cuối (E2EE)" darkSurface>
       <div className="space-y-4 max-h-[75dvh] overflow-y-auto pr-1">
         {/* Enable/Disable Toggle for Conversation */}
         <div className="p-3.5 rounded-2xl tami-glass-subtle flex items-center justify-between gap-3">
@@ -191,7 +191,7 @@ export function E2EEModal({
               <p className="text-xs text-[var(--tami-text-muted)]">Đang kiểm tra khóa công khai...</p>
             ) : peerFingerprint ? (
               <>
-                <p className="font-mono text-xs tracking-wider text-[var(--tami-text-secondary)] bg-black/15 dark:bg-black/30 p-2.5 rounded-xl select-all break-all">
+                <p className="font-mono text-xs tracking-wider text-[#B8BFD0] bg-[#0D1018] border border-white/[0.08] p-2.5 rounded-xl select-all break-all">
                   {peerFingerprint}
                 </p>
                 {!peerVerified && (
@@ -215,7 +215,7 @@ export function E2EEModal({
             <KeyRound className="w-4 h-4 text-[var(--tami-accent-text)]" />
             <span>Vân tay khóa thiết bị của bạn (ECDH P-256)</span>
           </p>
-          <p className="font-mono text-xs tracking-wider text-[var(--tami-text-secondary)] bg-black/15 dark:bg-black/30 p-2.5 rounded-xl select-all break-all">
+          <p className="font-mono text-xs tracking-wider text-[#B8BFD0] bg-[#0D1018] border border-white/[0.08] p-2.5 rounded-xl select-all break-all">
             {localIdentity?.fingerprint || 'Đang khởi tạo...'}
           </p>
           <p className="text-[11px] text-[var(--tami-text-muted)]">

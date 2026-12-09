@@ -127,7 +127,7 @@ export function ChatLockModal({
       : 'Mở khóa đoạn chat';
 
   return (
-    <Modal open={open} onClose={onClose} title={title} maxWidthClass="max-w-md">
+    <Modal open={open} onClose={onClose} title={title} maxWidthClass="max-w-md" darkSurface>
       <form onSubmit={handleSubmit} className="space-y-4">
         <div className="p-3.5 rounded-2xl tami-glass-subtle flex items-start gap-3">
           <div className="w-10 h-10 rounded-xl tami-gradient-soft flex items-center justify-center text-[#FFB300] shrink-0">

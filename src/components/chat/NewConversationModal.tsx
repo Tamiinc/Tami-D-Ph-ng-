@@ -32,6 +32,8 @@ interface NewConversationModalProps {
   open: boolean;
   onClose: () => void;
   currentUid: string;
+  initialMode?: 'direct' | 'group' | 'invite';
+  initialSelectedMembers?: UserProfile[];
   onStartDirect: (peer: UserProfile) => Promise<void>;
   onViewProfile: (uid: string) => void;
   onCreateGroup: (groupName: string, members: UserProfile[]) => Promise<void>;
@@ -180,13 +182,15 @@ export function NewConversationModal({
   open,
   onClose,
   currentUid,
+  initialMode = 'direct',
+  initialSelectedMembers = [],
   onStartDirect,
   onViewProfile,
   onCreateGroup,
   onJoinedGroup,
 }: NewConversationModalProps) {
   const { currentUser, startCall, pushToast, resolveDisplayName } = useAppState();
-  const [mode, setMode] = useState<'direct' | 'group' | 'invite'>('direct');
+  const [mode, setMode] = useState<'direct' | 'group' | 'invite'>(initialMode);
   const [queryText, setQueryText] = useState('');
   const [inviteCode, setInviteCode] = useState('');
   const [users, setUsers] = useState<UserProfile[]>([]);
@@ -194,9 +198,16 @@ export function NewConversationModal({
   const [loading, setLoading] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [groupName, setGroupName] = useState('');
-  const [selectedMembers, setSelectedMembers] = useState<UserProfile[]>([]);
+  const [selectedMembers, setSelectedMembers] = useState<UserProfile[]>(initialSelectedMembers);
   const [submitting, setSubmitting] = useState(false);
   const searchSeqRef = useRef(0);
+
+  useEffect(() => {
+    if (open) {
+      setMode(initialMode);
+      setSelectedMembers(initialSelectedMembers);
+    }
+  }, [open, initialMode, initialSelectedMembers]);
 
   const runSearch = useCallback(
     async (text: string) => {
@@ -292,7 +303,7 @@ export function NewConversationModal({
   };
 
   return (
-    <Modal open={open} onClose={onClose} title="Tìm tài khoản & Trò chuyện mới">
+    <Modal open={open} onClose={onClose} title="Tìm tài khoản & Trò chuyện mới" darkSurface>
       <div className="space-y-4">
         {/* Mode tabs */}
         <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl tami-glass-subtle">

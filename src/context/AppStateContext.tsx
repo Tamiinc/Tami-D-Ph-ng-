@@ -22,8 +22,11 @@ import {
   subscribeUserConversations,
   subscribeConversationMessages,
   createOrOpenDirectConversation,
+  createOrOpenSecretConversation,
   createGroupConversation,
   sendFirestoreMessage,
+  editFirestoreMessage,
+  recallAuthorizedMessagesInConversation,
   purgeExpiredMessagesInConversation,
   setConversationDisappearingTimer,
   setConversationLockedForUser,
@@ -255,12 +258,14 @@ interface AppStateContextValue {
   setActiveConversationId: (id: string) => void;
   openConversation: (id: string) => void;
   startDirectConversation: (peer: UserProfile) => Promise<string>;
+  startSecretConversation: (peer: UserProfile) => Promise<string>;
   startGroupConversation: (groupName: string, members: UserProfile[]) => Promise<string>;
   sendChatMessage: (
     conversationId: string,
     content: string,
     extra?: Partial<Omit<SendMessagePayload, 'conversationId' | 'sender' | 'content'>>
   ) => Promise<void>;
+  editChatMessage: (conversationId: string, messageId: string, newContent: string) => Promise<void>;
   forwardChatMessage: (params: {
     sourceConversationId: string;
     targetConversationIds: string[];
@@ -284,7 +289,10 @@ interface AppStateContextValue {
   removeConversationLockForMe: (conversationId: string) => Promise<void>;
   setDisappearingTimer: (conversationId: string, seconds: number) => Promise<void>;
   toggleHideConversation: (conversationId: string, hidden?: boolean) => Promise<void>;
+  togglePinConversation: (conversationId: string, pinned?: boolean) => Promise<void>;
+  toggleFavoriteConversation: (conversationId: string, favorite?: boolean) => Promise<void>;
   deleteConversationForMe: (conversationId: string) => Promise<void>;
+  deleteConversationForEveryone: (conversationId: string) => Promise<{ recalledCount: number }>;
   removeFriendFromConversation: (targetUid: string, targetName?: string) => Promise<void>;
   markConversationAsRead: (conversationId: string) => Promise<void>;
   toggleMuteConversation: (conversationId: string, muted?: boolean) => Promise<void>;
@@ -1307,6 +1315,11 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         }
         const isHidden = Boolean(pref?.hidden);
         const isMuted = Boolean(pref?.muted);
+        const isPinned = Boolean(pref?.pinned);
+        const pinnedAtMs = pref?.pinnedAtMs || undefined;
+        const isFavorite = Boolean(pref?.favorite);
+        const favoriteAtMs = pref?.favoriteAtMs || undefined;
+        const isSecret = Boolean(conv.isSecret || conv.id.startsWith('sec_'));
         const markedReadAtMs = pref?.markedReadAtMs || 0;
         const effectiveUnreadCount =
           markedReadAtMs > 0 && (conv.updatedAtMs || 0) <= markedReadAtMs ? 0 : conv.unreadCount;
@@ -1319,6 +1332,11 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
             unreadCount: effectiveUnreadCount,
             isHidden,
             isMuted,
+            isPinned,
+            pinnedAtMs,
+            isFavorite,
+            favoriteAtMs,
+            isSecret,
             clearedAtMs,
             lastMessage: 'Đoạn chat đã khóa · Xác thực để xem',
             messages: [],
@@ -1342,6 +1360,11 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
           unreadCount: effectiveUnreadCount,
           isHidden,
           isMuted,
+          isPinned,
+          pinnedAtMs,
+          isFavorite,
+          favoriteAtMs,
+          isSecret,
           clearedAtMs,
           messages: activeOnly,
         };
@@ -1489,7 +1512,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       return;
     }
     if (blockedByUserIds.includes(cleanCalleeId)) {
-      pushToast('Không tìm thấy tài khoản người nhận hoặc tài khoản không khả dụng.', 'warning');
+      pushToast('Không thể thực hiện cuộc gọi tới liên hệ này.', 'warning');
       return;
     }
     if (blockedUserIds.includes(cleanCalleeId)) {
@@ -2149,7 +2172,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
 
   const startDirectConversation = async (peer: UserProfile): Promise<string> => {
     if (blockedByUserIds.includes(peer.id)) {
-      throw new Error('Không tìm thấy tài khoản người dùng.');
+      throw new Error('Không thể khởi tạo cuộc trò chuyện với liên hệ này.');
     }
     const selfUid = auth.currentUser?.uid || currentUser.id;
     const senderProfile =
@@ -2225,6 +2248,65 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     return convId;
   };
 
+  const startSecretConversation = async (peer: UserProfile): Promise<string> => {
+    if (!isAuthenticated || !auth.currentUser) {
+      throw new Error('Vui lòng đăng nhập tài khoản thật để tạo hội thoại bí mật.');
+    }
+    if (blockedByUserIds.includes(peer.id) || blockedUserIds.includes(peer.id)) {
+      throw new Error('Không thể tạo hội thoại bí mật với liên hệ này.');
+    }
+    const selfUid = auth.currentUser.uid;
+    const senderProfile =
+      currentUser.id !== selfUid ? { ...currentUser, id: selfUid } : currentUser;
+
+    const convId = await createOrOpenSecretConversation(senderProfile, peer);
+    const nowMs = Date.now();
+    const optimisticConv: ChatConversation = {
+      id: convId,
+      participantIds: [selfUid, peer.id].sort(),
+      participantDetails: {
+        [selfUid]: {
+          uid: selfUid,
+          name: senderProfile.name,
+          username: senderProfile.username,
+          avatarUrl: senderProfile.avatarUrl,
+          roleLabel: senderProfile.roleLabel || 'Thành viên',
+        },
+        [peer.id]: {
+          uid: peer.id,
+          name: peer.name,
+          username: peer.username,
+          avatarUrl: peer.avatarUrl,
+          roleLabel: peer.roleLabel || 'Thành viên',
+        },
+      },
+      participantName: peer.name,
+      participantUsername: peer.username,
+      participantAvatar: peer.avatarUrl,
+      participantRole: peer.roleLabel || 'Thành viên',
+      lastMessage: 'Hội thoại bí mật (tự hủy 1 giờ)',
+      lastMessageAt: new Date(nowMs).toLocaleTimeString('vi-VN', {
+        hour: '2-digit',
+        minute: '2-digit',
+      }),
+      updatedAtMs: nowMs,
+      unreadCount: 0,
+      isGroup: false,
+      isSecret: true,
+      e2eeEnabled: false,
+      disappearingSeconds: 3600,
+      lockedByUsers: {},
+      messages: [],
+    };
+    setConversations((prev) =>
+      prev.some((c) => c.id === convId) ? prev : [optimisticConv, ...prev]
+    );
+    setActiveConversationId(convId);
+    navigate('chat');
+    pushToast('Đã mở hội thoại bí mật với tin nhắn tự hủy 1 giờ.', 'success');
+    return convId;
+  };
+
   const startGroupConversation = async (
     groupName: string,
     members: UserProfile[]
@@ -2287,7 +2369,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       if (!conv.isGroup) {
         const peerUid = conv.participantIds?.find((id) => id !== effectiveSender.id);
         if (peerUid && isUserBlocked(peerUid)) {
-          pushToast('Không thể gửi tin nhắn vì hai tài khoản đang trong danh sách chặn.', 'warning');
+          pushToast('Không thể thực hiện thao tác tới liên hệ này.', 'warning');
           return;
         }
       } else {
@@ -2393,6 +2475,37 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       }));
       pushToast('Gửi tin nhắn thất bại. Kiểm tra kết nối hoặc quyền Firestore.', 'error');
     }
+  };
+
+  const editChatMessage = async (
+    conversationId: string,
+    messageId: string,
+    newContent: string
+  ) => {
+    const clean = newContent.trim();
+    if (!clean || !conversationId || !messageId) return;
+    if (!isAuthenticated || conversationId.startsWith('conv-')) {
+      const nowMs = Date.now();
+      setConversations((prev) =>
+        prev.map((c) =>
+          c.id === conversationId
+            ? {
+                ...c,
+                messages: c.messages.map((m) =>
+                  m.id === messageId && m.isOwn
+                    ? { ...m, content: clean, editedAtMs: nowMs }
+                    : m
+                ),
+              }
+            : c
+        )
+      );
+      pushToast('Đã chỉnh sửa tin nhắn.', 'success');
+      return;
+    }
+
+    await editFirestoreMessage(conversationId, messageId, clean);
+    pushToast('Đã cập nhật nội dung tin nhắn.', 'success');
   };
 
   const forwardChatMessage = async (params: {
@@ -2631,14 +2744,100 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     );
   };
 
+  const togglePinConversation = async (conversationId: string, pinned?: boolean) => {
+    if (!conversationId) return;
+    const currentPinned = Boolean(conversationPrefsRef.current[conversationId]?.pinned);
+    const nextPinned = typeof pinned === 'boolean' ? pinned : !currentPinned;
+    const pinnedAtMs = nextPinned ? Date.now() : 0;
+
+    if (isAuthenticated && currentUser.id && !currentUser.id.startsWith('user-')) {
+      try {
+        await updateUserConversationPref(currentUser.id, conversationId, {
+          pinned: nextPinned,
+          pinnedAtMs,
+        });
+      } catch {
+        pushToast('Không thể đồng bộ trạng thái ghim cuộc trò chuyện.', 'error');
+        return;
+      }
+    }
+
+    setConversationPrefs((prev) => ({
+      ...prev,
+      [conversationId]: {
+        ...(prev[conversationId] || {}),
+        pinned: nextPinned,
+        pinnedAtMs,
+        updatedAtMs: Date.now(),
+      },
+    }));
+    pushToast(
+      nextPinned ? 'Đã ghim cuộc trò chuyện lên đầu danh sách.' : 'Đã bỏ ghim cuộc trò chuyện.',
+      'success'
+    );
+  };
+
+  const toggleFavoriteConversation = async (conversationId: string, favorite?: boolean) => {
+    if (!conversationId) return;
+    const currentFav = Boolean(conversationPrefsRef.current[conversationId]?.favorite);
+    const nextFav = typeof favorite === 'boolean' ? favorite : !currentFav;
+    const favoriteAtMs = nextFav ? Date.now() : 0;
+
+    if (isAuthenticated && currentUser.id && !currentUser.id.startsWith('user-')) {
+      try {
+        await updateUserConversationPref(currentUser.id, conversationId, {
+          favorite: nextFav,
+          favoriteAtMs,
+        });
+      } catch {
+        pushToast('Không thể đồng bộ danh sách yêu thích.', 'error');
+        return;
+      }
+    }
+
+    setConversationPrefs((prev) => ({
+      ...prev,
+      [conversationId]: {
+        ...(prev[conversationId] || {}),
+        favorite: nextFav,
+        favoriteAtMs,
+        updatedAtMs: Date.now(),
+      },
+    }));
+    pushToast(
+      nextFav ? 'Đã thêm cuộc trò chuyện vào mục Yêu thích.' : 'Đã xóa khỏi mục Yêu thích.',
+      'success'
+    );
+  };
+
   const deleteConversationForMe = async (conversationId: string) => {
     if (!conversationId) return;
     const nowMs = Date.now();
+    if (isAuthenticated && currentUser.id && !currentUser.id.startsWith('user-')) {
+      try {
+        await Promise.all([
+          updateUserConversationPref(currentUser.id, conversationId, {
+            hidden: false,
+            pinned: false,
+            deletedAtMs: nowMs,
+            clearedAtMs: nowMs,
+            markedReadAtMs: nowMs,
+          }),
+          !conversationId.startsWith('conv-')
+            ? clearConversationUnreadCount(conversationId, currentUser.id)
+            : Promise.resolve(),
+        ]);
+      } catch {
+        pushToast('Không thể đồng bộ thao tác xóa cuộc trò chuyện.', 'error');
+        return;
+      }
+    }
     setConversationPrefs((prev) => ({
       ...prev,
       [conversationId]: {
         ...(prev[conversationId] || {}),
         hidden: false,
+        pinned: false,
         deletedAtMs: nowMs,
         clearedAtMs: nowMs,
         markedReadAtMs: nowMs,
@@ -2658,28 +2857,45 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
       setActiveConversationId(nextVisible?.id || '');
       setIsChatThreadOpen(false);
     }
-    if (isAuthenticated && currentUser.id && !currentUser.id.startsWith('user-')) {
-      try {
-        await Promise.all([
-          updateUserConversationPref(currentUser.id, conversationId, {
-            hidden: false,
-            deletedAtMs: nowMs,
-            clearedAtMs: nowMs,
-            markedReadAtMs: nowMs,
-          }),
-          !conversationId.startsWith('conv-')
-            ? clearConversationUnreadCount(conversationId, currentUser.id)
-            : Promise.resolve(),
-        ]);
-      } catch {
-        pushToast('Không thể đồng bộ thao tác xóa cuộc trò chuyện.', 'error');
-        return;
-      }
-    }
     pushToast(
       'Đã xóa cuộc trò chuyện phía bạn. Tin nhắn phía người kia vẫn được giữ nguyên.',
       'success'
     );
+  };
+
+  const deleteConversationForEveryone = async (
+    conversationId: string
+  ): Promise<{ recalledCount: number }> => {
+    if (!conversationId) return { recalledCount: 0 };
+    const conv = hydratedConversations.find((c) => c.id === conversationId);
+    if (!conv) return { recalledCount: 0 };
+    if (!isAuthenticated || conversationId.startsWith('conv-')) {
+      pushToast('Vui lòng đăng nhập tài khoản thật để thu hồi tin nhắn cho mọi người.', 'warning');
+      return { recalledCount: 0 };
+    }
+    const uid = auth.currentUser?.uid || currentUser.id;
+    const isMod = Boolean(
+      conv.isGroup &&
+        (conv.ownerId === uid || ['owner', 'deputy', 'admin'].includes(conv.roles?.[uid] || ''))
+    );
+    const { recalledCount, skippedCount } = await recallAuthorizedMessagesInConversation({
+      conversationId,
+      currentUserId: uid,
+      isGroup: Boolean(conv.isGroup),
+      isModerator: isMod,
+      messages: conv.messages || [],
+    });
+    if (recalledCount > 0) {
+      pushToast(
+        skippedCount > 0
+          ? `Đã thu hồi ${recalledCount} tin nhắn hợp lệ của bạn (giữ nguyên ${skippedCount} tin nhắn của người khác).`
+          : `Đã thu hồi ${recalledCount} tin nhắn cho mọi người.`,
+        'success'
+      );
+    } else {
+      pushToast('Không có tin nhắn nào thuộc quyền thu hồi của bạn trong cuộc trò chuyện này.', 'info');
+    }
+    return { recalledCount };
   };
 
   const removeFriendFromConversation = async (targetUid: string, targetName?: string) => {
@@ -2947,8 +3163,10 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         setActiveConversationId: handleSelectConversation,
         openConversation,
         startDirectConversation,
+        startSecretConversation,
         startGroupConversation,
         sendChatMessage,
+        editChatMessage,
         forwardChatMessage,
         isChatThreadOpen,
         setIsChatThreadOpen,
@@ -2968,7 +3186,10 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
         removeConversationLockForMe,
         setDisappearingTimer,
         toggleHideConversation,
+        togglePinConversation,
+        toggleFavoriteConversation,
         deleteConversationForMe,
+        deleteConversationForEveryone,
         removeFriendFromConversation,
         markConversationAsRead,
         toggleMuteConversation,

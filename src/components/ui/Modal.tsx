@@ -8,6 +8,7 @@ interface ModalProps {
   title: string;
   children: React.ReactNode;
   maxWidthClass?: string;
+  darkSurface?: boolean;
 }
 
 export function Modal({
@@ -16,6 +17,7 @@ export function Modal({
   title,
   children,
   maxWidthClass = 'max-w-lg',
+  darkSurface = false,
 }: ModalProps) {
   useEffect(() => {
     if (!open) return;
@@ -30,7 +32,7 @@ export function Modal({
     <AnimatePresence>
       {open && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4"
+          className={`fixed inset-0 z-50 flex items-center justify-center p-4 ${darkSurface ? 'dark [color-scheme:dark]' : ''}`}
           role="dialog"
           aria-modal="true"
           aria-label={title}
@@ -40,7 +42,7 @@ export function Modal({
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.18 }}
-            className="fixed inset-0 bg-black/60 backdrop-blur-sm"
+            className="fixed inset-0 bg-black/72 backdrop-blur-sm"
             onClick={onClose}
           />
           <motion.div
@@ -48,15 +50,27 @@ export function Modal({
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.96, y: 8 }}
             transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-            className={`relative z-10 w-full ${maxWidthClass} tami-glass-strong rounded-3xl p-6 text-[var(--tami-text-primary)]`}
+            className={`relative z-10 w-full ${maxWidthClass} rounded-3xl p-6 ${
+              darkSurface
+                ? 'bg-[#161923]/96 backdrop-blur-2xl border border-white/[0.10] text-[#F4F6FB] shadow-[0_24px_64px_rgba(0,0,0,0.68)]'
+                : 'tami-glass-strong text-[var(--tami-text-primary)]'
+            }`}
           >
-            <div className="flex items-center justify-between gap-4 pb-4 border-b border-[var(--tami-divider)]">
+            <div
+              className={`flex items-center justify-between gap-4 pb-4 border-b ${
+                darkSurface ? 'border-white/[0.08]' : 'border-[var(--tami-divider)]'
+              }`}
+            >
               <h2 className="text-lg font-bold tracking-tight">{title}</h2>
               <button
                 type="button"
                 onClick={onClose}
-                aria-label="Close"
-                className="min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl text-[var(--tami-text-secondary)] hover:text-[var(--tami-text-primary)] hover:bg-[var(--tami-glass-subtle)] transition-colors"
+                aria-label="Đóng"
+                className={`min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl transition-colors ${
+                  darkSurface
+                    ? 'text-[#9CA3AF] hover:text-white hover:bg-white/10'
+                    : 'text-[var(--tami-text-secondary)] hover:text-[var(--tami-text-primary)] hover:bg-[var(--tami-glass-subtle)]'
+                }`}
               >
                 <X className="w-5 h-5" />
               </button>

@@ -2,23 +2,17 @@ import React, { useRef, useState, useEffect } from 'react';
 import {
   MapPin,
   Clock,
-  Type,
-  FileText,
-  User,
-  ShoppingBag,
-  Smile,
-  Palette,
-  X,
   Check,
   RotateCcw,
-  RotateCw,
   Trash2,
-  Send,
   Search,
+  LocateFixed,
+  Loader2,
 } from 'lucide-react';
 import { Modal } from '@/src/components/ui/Modal';
 import { GradientButton } from '@/src/components/ui/GradientButton';
-import { TAMI_ICON_STROKE } from '@/src/components/ui/TamiIcons';
+import { TAMI_STICKERS } from '@/src/components/chat/stickerData';
+import { TamiStickerArtwork } from '@/src/components/chat/TamiStickerArt';
 
 export type UtilityModalType =
   | 'location'
@@ -43,34 +37,17 @@ interface ChatUtilityModalProps {
   currentUser: { name: string; username: string; email?: string };
 }
 
-const SAMPLE_GIFS = [
-  { id: 'g1', name: 'Hi Hello', url: 'https://media.giphy.com/media/3oKIPnAiaMCws8nOsE/giphy.gif' },
-  { id: 'g2', name: 'Happy Dance', url: 'https://media.giphy.com/media/l0HlRnAWXxn0MhOBK/giphy.gif' },
-  { id: 'g3', name: 'Thumbs Up', url: 'https://media.giphy.com/media/26BRv0ThflsHCqDrG/giphy.gif' },
-  { id: 'g4', name: 'Cat Love', url: 'https://media.giphy.com/media/MDJ9IbxxvDUQM/giphy.gif' },
-  { id: 'g5', name: 'OK Cool', url: 'https://media.giphy.com/media/10JhviFuU2gWD6/giphy.gif' },
-  { id: 'g6', name: 'Welcome', url: 'https://media.giphy.com/media/xT9IgG50Fb7Mi0prBC/giphy.gif' },
-];
-
 const FONT_STYLES = [
-  { id: 'default', name: 'Mặc định (Default)', className: 'font-sans' },
-  { id: 'Hello', name: 'Hello Script', className: 'font-serif italic' },
-  { id: 'Young', name: 'Young Bold', className: 'font-bold tracking-wide' },
-  { id: 'School', name: 'School Cursive', className: 'font-mono' },
-  { id: 'Pangolin', name: 'Pangolin Casual', className: 'tracking-wider' },
-  { id: 'Pixel', name: 'Pixel Retro', className: 'font-mono uppercase tracking-widest' },
-  { id: 'Vintage', name: 'Vintage Serif', className: 'font-serif tracking-widest' },
-  { id: 'Terminal', name: 'Terminal Code', className: 'font-mono text-emerald-400' },
-  { id: 'Notes', name: 'Handwritten Notes', className: 'italic font-serif' },
-  { id: 'Elegant', name: 'Elegant Luxury', className: 'font-serif tracking-widest uppercase' },
-];
-
-const MOCK_NEARBY_LOCATIONS = [
-  { title: 'Vị trí hiện tại của bạn', address: 'Chính xác đến 100m', lat: 10.7769, lng: 106.7009 },
-  { title: 'Đại Lý Gas Tiến Ngọc', address: 'QL14, Minh Thăng, Chơn Thành, Bình Phước', lat: 11.4512, lng: 106.8214 },
-  { title: 'Honda Đường Minh', address: 'GP67+QMP, QL14, Minh Thăng, Chơn Thành', lat: 11.4532, lng: 106.8241 },
-  { title: 'Quầy Thuốc Tây Minh Thắng', address: 'GP67+F9C, QL14, Minh Thăng, Chơn Thành', lat: 11.4545, lng: 106.8260 },
-  { title: 'Đại Lý Gas Quang Vinh', address: 'GP67+WP5, QL14, Minh Thăng, Chơn Thành', lat: 11.4578, lng: 106.8290 },
+  { id: 'default', name: 'Mặc định', className: 'font-sans' },
+  { id: 'Hello', name: 'Script', className: 'font-serif italic' },
+  { id: 'Young', name: 'Nổi bật', className: 'font-bold tracking-wide' },
+  { id: 'School', name: 'Mono', className: 'font-mono' },
+  { id: 'Pangolin', name: 'Thư giãn', className: 'tracking-wider' },
+  { id: 'Pixel', name: 'Retro', className: 'font-mono uppercase tracking-widest' },
+  { id: 'Vintage', name: 'Cổ điển', className: 'font-serif tracking-widest' },
+  { id: 'Terminal', name: 'Kỹ thuật', className: 'font-mono text-emerald-400' },
+  { id: 'Notes', name: 'Ghi chú', className: 'italic font-serif' },
+  { id: 'Elegant', name: 'Trang trọng', className: 'font-serif tracking-widest uppercase' },
 ];
 
 export function ChatUtilityModal({
@@ -85,8 +62,12 @@ export function ChatUtilityModal({
   onSendProduct,
   currentUser,
 }: ChatUtilityModalProps) {
-  // Location state
-  const [selectedLoc, setSelectedLoc] = useState(MOCK_NEARBY_LOCATIONS[0]);
+  // Real Geolocation & Manual Entry state
+  const [locLoading, setLocLoading] = useState(false);
+  const [locError, setLocError] = useState<string | null>(null);
+  const [locCoords, setLocCoords] = useState<{ lat: number; lng: number } | null>(null);
+  const [locTitle, setLocTitle] = useState('');
+  const [locAddress, setLocAddress] = useState('');
 
   // Reminder state
   const [remTitle, setRemTitle] = useState('');
@@ -98,13 +79,8 @@ export function ChatUtilityModal({
   const [fontText, setFontText] = useState('');
   const [selectedFont, setSelectedFont] = useState('Hello');
 
-  // GIF state
-  const [gifSearch, setGifSearch] = useState('');
-
-  // Contact state
-  const [contactName, setContactName] = useState(currentUser.name);
-  const [contactUsername, setContactUsername] = useState(currentUser.username);
-  const [contactEmail, setContactEmail] = useState(currentUser.email || '');
+  // Sticker/Reaction filter state (local Tami artwork only — zero mock URLs)
+  const [stickerSearch, setStickerSearch] = useState('');
 
   // Product state
   const [productTitle, setProductTitle] = useState('');
@@ -114,7 +90,7 @@ export function ChatUtilityModal({
   // Drawing state
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [drawingColor, setDrawingColor] = useState('#FFB300');
-  const [brushSize, setBrushSize] = useState(3);
+  const [brushSize] = useState(3);
   const [isDrawing, setIsDrawing] = useState(false);
   const [undoStack, setUndoStack] = useState<ImageData[]>([]);
 
@@ -130,6 +106,36 @@ export function ChatUtilityModal({
       }
     }
   }, [type]);
+
+  const handleRequestDeviceLocation = () => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setLocError('Trình duyệt không hỗ trợ định vị GPS. Vui lòng nhập địa chỉ thủ công.');
+      return;
+    }
+    setLocLoading(true);
+    setLocError(null);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const lat = Number(pos.coords.latitude.toFixed(6));
+        const lng = Number(pos.coords.longitude.toFixed(6));
+        setLocCoords({ lat, lng });
+        if (!locTitle.trim()) setLocTitle('Vị trí hiện tại');
+        if (!locAddress.trim()) {
+          setLocAddress(`Tọa độ GPS: ${lat}, ${lng} (±${Math.round(pos.coords.accuracy)}m)`);
+        }
+        setLocLoading(false);
+      },
+      (err) => {
+        setLocLoading(false);
+        if (err.code === err.PERMISSION_DENIED) {
+          setLocError('Quyền truy cập vị trí bị từ chối. Hãy cấp quyền hoặc nhập địa chỉ thủ công bên dưới.');
+        } else {
+          setLocError('Không thể xác định tọa độ lúc này. Vui lòng nhập địa chỉ thủ công bên dưới.');
+        }
+      },
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
+  };
 
   if (!type) return null;
 
@@ -185,71 +191,108 @@ export function ChatUtilityModal({
     ctx.fillRect(0, 0, canvas.width, canvas.height);
   };
 
+  const canSendLocation = Boolean(locCoords || locAddress.trim());
+
   return (
     <Modal
       open={Boolean(type)}
       onClose={onClose}
+      darkSurface
       title={
         type === 'location'
-          ? 'Vị trí'
+          ? 'Chia sẻ vị trí'
           : type === 'reminder'
             ? 'Thêm nhắc hẹn'
             : type === 'font'
-              ? 'Tin nhắn định dạng / Kiểu chữ'
+              ? 'Tin nhắn định dạng'
               : type === 'gif'
-                ? 'Tìm GIF'
+                ? 'Chọn nhãn dán Tami'
                 : type === 'drawing'
-                  ? 'Vẽ hình'
+                  ? 'Bảng vẽ nhanh'
                   : type === 'contact'
                     ? 'Chia sẻ danh thiếp'
-                    : 'Chia sẻ sản phẩm'
+                    : 'Chia sẻ thông tin sản phẩm'
       }
       maxWidthClass="max-w-2xl"
     >
       <div className="space-y-4">
-        {/* 1. Location */}
+        {/* 1. Real Geolocation / Manual Address */}
         {type === 'location' && (
           <div className="space-y-3">
-            <div className="w-full h-48 rounded-2xl bg-black/25 relative overflow-hidden flex items-center justify-center border border-[var(--tami-glass-border)]">
-              <div className="absolute inset-0 bg-[radial-gradient(#333_1px,transparent_1px)] [background-size:16px_16px] opacity-40" />
-              <div className="flex flex-col items-center gap-1.5 relative z-10 text-center px-4">
-                <span className="w-10 h-10 rounded-full bg-[#FF6500] text-white flex items-center justify-center shadow-lg animate-bounce">
+            <div className="w-full p-4 rounded-2xl bg-[#1A1E2B] border border-white/[0.08] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <span className="w-10 h-10 rounded-full bg-[#FF6500]/20 border border-[#FF6500]/40 text-[#FB923C] flex items-center justify-center shrink-0">
                   <MapPin className="w-5 h-5" />
                 </span>
-                <p className="text-xs font-bold text-[var(--tami-text-primary)]">{selectedLoc.title}</p>
-                <p className="text-[10px] text-[var(--tami-text-muted)]">{selectedLoc.address}</p>
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-[#F4F6FB] truncate">
+                    {locCoords
+                      ? `${locCoords.lat}, ${locCoords.lng}`
+                      : 'Chưa lấy tọa độ từ thiết bị'}
+                  </p>
+                  <p className="text-[11px] text-[#8A93A6] truncate">
+                    Sử dụng GPS thực tế của thiết bị hoặc nhập địa chỉ cụ thể bên dưới
+                  </p>
+                </div>
               </div>
+
+              <button
+                type="button"
+                disabled={locLoading}
+                onClick={handleRequestDeviceLocation}
+                className="min-h-[38px] px-3.5 rounded-xl bg-[#252A3D] hover:bg-[#2F354D] border border-white/[0.1] text-xs font-bold text-white inline-flex items-center gap-1.5 shrink-0 disabled:opacity-50 transition-colors"
+              >
+                {locLoading ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-[#FB923C]" />
+                ) : (
+                  <LocateFixed className="w-3.5 h-3.5 text-[#FB923C]" />
+                )}
+                <span>{locLoading ? 'Đang định vị...' : 'Lấy vị trí hiện tại'}</span>
+              </button>
             </div>
 
-            <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
-              {MOCK_NEARBY_LOCATIONS.map((loc, idx) => (
-                <button
-                  key={idx}
-                  type="button"
-                  onClick={() => setSelectedLoc(loc)}
-                  className={`w-full p-3 rounded-2xl text-left flex items-center gap-3 transition-all ${
-                    selectedLoc.title === loc.title
-                      ? 'tami-glass border border-[#FF6500]/50 shadow-sm'
-                      : 'tami-glass-subtle hover:bg-[var(--tami-glass)]'
-                  }`}
-                >
-                  <MapPin className={`w-4 h-4 shrink-0 ${selectedLoc.title === loc.title ? 'text-[#FF6500]' : 'text-[var(--tami-text-muted)]'}`} />
-                  <div className="min-w-0">
-                    <p className="text-xs font-bold text-[var(--tami-text-primary)] truncate">{loc.title}</p>
-                    <p className="text-[10px] text-[var(--tami-text-muted)] truncate">{loc.address}</p>
-                  </div>
-                </button>
-              ))}
+            {locError && (
+              <p className="text-xs font-semibold text-amber-400 bg-amber-500/10 border border-amber-500/25 rounded-xl px-3 py-2">
+                {locError}
+              </p>
+            )}
+
+            <div className="space-y-2.5">
+              <div>
+                <label className="text-xs font-bold text-[#B8BFD0] block mb-1">
+                  Tên địa điểm (tùy chọn)
+                </label>
+                <input
+                  type="text"
+                  value={locTitle}
+                  onChange={(e) => setLocTitle(e.target.value)}
+                  placeholder="Ví dụ: Văn phòng, Quán cà phê..."
+                  className="w-full px-4 py-2.5 rounded-2xl bg-[#1D2130] border border-white/[0.1] text-xs text-[#F4F6FB] placeholder-[#8A93A6] focus:outline-none focus:border-[#FB923C]"
+                />
+              </div>
+              <div>
+                <label className="text-xs font-bold text-[#B8BFD0] block mb-1">
+                  Địa chỉ chi tiết
+                </label>
+                <input
+                  type="text"
+                  value={locAddress}
+                  onChange={(e) => setLocAddress(e.target.value)}
+                  placeholder="Nhập địa chỉ hoặc sử dụng nút Lấy vị trí hiện tại..."
+                  className="w-full px-4 py-2.5 rounded-2xl bg-[#1D2130] border border-white/[0.1] text-xs text-[#F4F6FB] placeholder-[#8A93A6] focus:outline-none focus:border-[#FB923C]"
+                />
+              </div>
             </div>
 
             <GradientButton
               fullWidth
+              disabled={!canSendLocation}
               onClick={() => {
                 onSendLocation({
-                  lat: selectedLoc.lat,
-                  lng: selectedLoc.lng,
-                  address: selectedLoc.address,
-                  title: selectedLoc.title,
+                  lat: locCoords?.lat ?? 0,
+                  lng: locCoords?.lng ?? 0,
+                  address: locAddress.trim() || `${locCoords?.lat}, ${locCoords?.lng}`,
+                  title: locTitle.trim() || undefined,
                 });
                 onClose();
               }}
@@ -263,41 +306,41 @@ export function ChatUtilityModal({
         {type === 'reminder' && (
           <div className="space-y-4">
             <div>
-              <label className="text-xs font-bold text-[var(--tami-text-secondary)] block mb-1">Tiêu đề nhắc hẹn</label>
+              <label className="text-xs font-bold text-[#B8BFD0] block mb-1">Tiêu đề nhắc hẹn</label>
               <input
                 type="text"
                 value={remTitle}
                 onChange={(e) => setRemTitle(e.target.value)}
                 placeholder="Nhập tiêu đề để nhắc hẹn..."
-                className="w-full px-4 py-2.5 rounded-2xl tami-glass border border-[var(--tami-glass-border)] text-xs text-[var(--tami-text-primary)] focus:outline-none focus:border-[#FF6500]"
+                className="w-full px-4 py-2.5 rounded-2xl bg-[#1D2130] border border-white/[0.1] text-xs text-[#F4F6FB] focus:outline-none focus:border-[#FB923C]"
               />
             </div>
 
             <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="text-xs font-bold text-[var(--tami-text-secondary)] block mb-1">Thời gian</label>
+                <label className="text-xs font-bold text-[#B8BFD0] block mb-1">Thời gian</label>
                 <input
                   type="time"
                   value={remTime}
                   onChange={(e) => setRemTime(e.target.value)}
-                  className="w-full px-4 py-2.5 rounded-2xl tami-glass border border-[var(--tami-glass-border)] text-xs text-[var(--tami-text-primary)] focus:outline-none focus:border-[#FF6500]"
+                  className="w-full px-4 py-2.5 rounded-2xl bg-[#1D2130] border border-white/[0.1] text-xs text-[#F4F6FB] [color-scheme:dark] focus:outline-none focus:border-[#FB923C]"
                 />
               </div>
               <div>
-                <label className="text-xs font-bold text-[var(--tami-text-secondary)] block mb-1">Lặp lại</label>
+                <label className="text-xs font-bold text-[#B8BFD0] block mb-1">Lặp lại</label>
                 <button
                   type="button"
-                  onClick={() => setRepeatModalOpen(true)}
-                  className="w-full px-4 py-2.5 rounded-2xl tami-glass border border-[var(--tami-glass-border)] text-xs font-bold text-[var(--tami-text-primary)] text-left flex items-center justify-between"
+                  onClick={() => setRepeatModalOpen(!repeatModalOpen)}
+                  className="w-full px-4 py-2.5 rounded-2xl bg-[#1D2130] border border-white/[0.1] text-xs font-bold text-[#F4F6FB] text-left flex items-center justify-between"
                 >
                   <span>{remRepeat}</span>
-                  <Clock className="w-3.5 h-3.5 text-[var(--tami-text-muted)]" />
+                  <Clock className="w-3.5 h-3.5 text-[#8A93A6]" />
                 </button>
               </div>
             </div>
 
             {repeatModalOpen && (
-              <div className="p-3 rounded-2xl tami-glass-subtle border border-[var(--tami-glass-border)] space-y-1">
+              <div className="p-2 rounded-2xl bg-[#1A1E2B] border border-white/[0.08] space-y-1">
                 {['Không lặp', 'Hàng ngày', 'Hàng tuần', 'Hàng tháng', 'Hàng năm'].map((opt) => (
                   <button
                     key={opt}
@@ -306,10 +349,10 @@ export function ChatUtilityModal({
                       setRemRepeat(opt);
                       setRepeatModalOpen(false);
                     }}
-                    className="w-full p-2 rounded-xl text-xs font-bold text-left hover:bg-[var(--tami-glass)] text-[var(--tami-text-primary)] flex items-center justify-between"
+                    className="w-full p-2.5 rounded-xl text-xs font-bold text-left hover:bg-white/[0.08] text-[#F4F6FB] flex items-center justify-between transition-colors"
                   >
                     <span>{opt}</span>
-                    {remRepeat === opt && <Check className="w-3.5 h-3.5 text-[#FF6500]" />}
+                    {remRepeat === opt && <Check className="w-3.5 h-3.5 text-[#FB923C]" />}
                   </button>
                 ))}
               </div>
@@ -340,34 +383,34 @@ export function ChatUtilityModal({
         {type === 'font' && (
           <div className="space-y-4">
             <div>
-              <label className="text-xs font-bold text-[var(--tami-text-secondary)] block mb-1">Nội dung văn bản</label>
+              <label className="text-xs font-bold text-[#B8BFD0] block mb-1">Nội dung văn bản</label>
               <textarea
                 rows={3}
                 value={fontText}
                 onChange={(e) => setFontText(e.target.value)}
                 placeholder="Nhập nội dung tin nhắn định dạng..."
-                className="w-full p-3 rounded-2xl tami-glass border border-[var(--tami-glass-border)] text-xs text-[var(--tami-text-primary)] focus:outline-none focus:border-[#FF6500]"
+                className="w-full p-3 rounded-2xl bg-[#1D2130] border border-white/[0.1] text-xs text-[#F4F6FB] focus:outline-none focus:border-[#FB923C]"
               />
             </div>
 
             <div className="space-y-2">
-              <label className="text-xs font-bold text-[var(--tami-text-secondary)] block">Chọn kiểu chữ / định dạng</label>
+              <label className="text-xs font-bold text-[#B8BFD0] block">Chọn kiểu chữ</label>
               <div className="grid grid-cols-2 gap-2 max-h-48 overflow-y-auto pr-1">
                 {FONT_STYLES.map((f) => (
                   <button
                     key={f.id}
                     type="button"
                     onClick={() => setSelectedFont(f.id)}
-                    className={`p-3 rounded-2xl text-left border transition-all ${
+                    className={`p-3 rounded-2xl text-left border transition-colors ${
                       selectedFont === f.id
-                        ? 'tami-glass border-[#FF6500] shadow-sm'
-                        : 'tami-glass-subtle border-[var(--tami-glass-border)] hover:bg-[var(--tami-glass)]'
+                        ? 'bg-[#252A3D] border-[#FB923C]'
+                        : 'bg-[#1A1E2B] border-white/[0.08] hover:bg-[#222738]'
                     }`}
                   >
-                    <p className={`text-xs font-bold text-[var(--tami-text-primary)] ${f.className}`}>
+                    <p className={`text-xs font-bold text-[#F4F6FB] ${f.className}`}>
                       {fontText.trim() || 'Xin chào Tami Chat'}
                     </p>
-                    <p className="text-[10px] text-[var(--tami-text-muted)] mt-1">{f.name}</p>
+                    <p className="text-[10px] text-[#8A93A6] mt-1">{f.name}</p>
                   </button>
                 ))}
               </div>
@@ -386,33 +429,35 @@ export function ChatUtilityModal({
           </div>
         )}
 
-        {/* 4. GIF Picker */}
+        {/* 4. Local Sticker Art Picker (no external mock GIF URLs) */}
         {type === 'gif' && (
           <div className="space-y-3">
             <div className="relative">
-              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--tami-text-muted)]" />
+              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#8A93A6]" />
               <input
                 type="text"
-                value={gifSearch}
-                onChange={(e) => setGifSearch(e.target.value)}
-                placeholder="Tìm kiếm GIF (hi, happy, ok...)"
-                className="w-full pl-10 pr-4 py-2.5 rounded-2xl tami-glass border border-[var(--tami-glass-border)] text-xs text-[var(--tami-text-primary)] focus:outline-none focus:border-[#FF6500]"
+                value={stickerSearch}
+                onChange={(e) => setStickerSearch(e.target.value)}
+                placeholder="Tìm nhãn dán Tami..."
+                className="w-full pl-10 pr-4 py-2.5 rounded-2xl bg-[#1D2130] border border-white/[0.1] text-xs text-[#F4F6FB] focus:outline-none focus:border-[#FB923C]"
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5 max-h-64 overflow-y-auto pr-1">
-              {SAMPLE_GIFS.filter((g) => g.name.toLowerCase().includes(gifSearch.toLowerCase())).map((gif) => (
+            <div className="grid grid-cols-3 gap-2.5 max-h-64 overflow-y-auto pr-1">
+              {TAMI_STICKERS.filter((s) =>
+                s.label.toLowerCase().includes(stickerSearch.toLowerCase())
+              ).map((stk) => (
                 <button
-                  key={gif.id}
+                  key={stk.id}
                   type="button"
                   onClick={() => {
-                    onSendGif(gif.url, gif.name);
+                    onSendGif(stk.id, stk.label);
                     onClose();
                   }}
-                  className="rounded-2xl overflow-hidden tami-glass border border-[var(--tami-glass-border)] group hover:border-[#FF6500] transition-all"
+                  className="rounded-2xl p-3 bg-[#1A1E2B] border border-white/[0.08] hover:border-[#FB923C]/60 hover:bg-[#222738] flex flex-col items-center gap-2 transition-colors"
                 >
-                  <img src={gif.url} alt={gif.name} className="w-full h-28 object-cover group-hover:scale-105 transition-transform" />
-                  <p className="p-2 text-xs font-bold text-center text-[var(--tami-text-primary)]">{gif.name}</p>
+                  <TamiStickerArtwork stickerId={stk.id} size={48} />
+                  <p className="text-xs font-bold text-[#F4F6FB]">{stk.label}</p>
                 </button>
               ))}
             </div>
@@ -422,7 +467,7 @@ export function ChatUtilityModal({
         {/* 5. Drawing Pad */}
         {type === 'drawing' && (
           <div className="space-y-3">
-            <div className="rounded-2xl overflow-hidden border border-[var(--tami-glass-border)] bg-[#111318]">
+            <div className="rounded-2xl overflow-hidden border border-white/[0.1] bg-[#111318]">
               <canvas
                 ref={canvasRef}
                 onMouseDown={startDraw}
@@ -450,10 +495,10 @@ export function ChatUtilityModal({
               </div>
 
               <div className="flex items-center gap-1.5">
-                <button type="button" onClick={handleUndo} title="Hoàn tác" className="p-2 rounded-xl tami-glass-subtle text-[var(--tami-text-primary)]">
+                <button type="button" onClick={handleUndo} title="Hoàn tác" className="p-2 rounded-xl bg-white/[0.08] hover:bg-white/[0.14] text-[#F4F6FB]">
                   <RotateCcw className="w-4 h-4" />
                 </button>
-                <button type="button" onClick={handleClear} title="Xóa tất cả" className="p-2 rounded-xl tami-glass-subtle text-red-400">
+                <button type="button" onClick={handleClear} title="Xóa tất cả" className="p-2 rounded-xl bg-white/[0.08] hover:bg-white/[0.14] text-red-400">
                   <Trash2 className="w-4 h-4" />
                 </button>
               </div>
@@ -480,13 +525,13 @@ export function ChatUtilityModal({
         {/* 6. Contact Card */}
         {type === 'contact' && (
           <div className="space-y-4">
-            <div className="p-4 rounded-2xl tami-glass border border-[var(--tami-glass-border)] space-y-3 text-center">
-              <div className="w-16 h-16 rounded-full tami-accent-gradient text-white flex items-center justify-center text-xl font-bold mx-auto shadow-md">
-                {contactName.slice(0, 2).toUpperCase()}
+            <div className="p-4 rounded-2xl bg-[#1A1E2B] border border-white/[0.08] space-y-3 text-center">
+              <div className="w-16 h-16 rounded-full tami-gradient text-white flex items-center justify-center text-xl font-bold mx-auto shadow-md">
+                {currentUser.name.slice(0, 2).toUpperCase()}
               </div>
               <div>
-                <h3 className="text-sm font-bold text-[var(--tami-text-primary)]">{contactName}</h3>
-                <p className="text-xs text-[var(--tami-text-muted)]">@{contactUsername}</p>
+                <h3 className="text-sm font-bold text-[#F4F6FB]">{currentUser.name}</h3>
+                <p className="text-xs text-[#8A93A6]">@{currentUser.username}</p>
               </div>
             </div>
 
@@ -494,9 +539,9 @@ export function ChatUtilityModal({
               fullWidth
               onClick={() => {
                 onSendContact({
-                  name: contactName,
-                  username: contactUsername,
-                  email: contactEmail,
+                  name: currentUser.name,
+                  username: currentUser.username,
+                  email: currentUser.email,
                 });
                 onClose();
               }}
@@ -510,33 +555,33 @@ export function ChatUtilityModal({
         {type === 'product' && (
           <div className="space-y-4">
             <div>
-              <label className="text-xs font-bold text-[var(--tami-text-secondary)] block mb-1">Tên sản phẩm</label>
+              <label className="text-xs font-bold text-[#B8BFD0] block mb-1">Tên sản phẩm</label>
               <input
                 type="text"
                 value={productTitle}
                 onChange={(e) => setProductTitle(e.target.value)}
-                placeholder="VD: Áo khoác da cao cấp..."
-                className="w-full px-4 py-2.5 rounded-2xl tami-glass border border-[var(--tami-glass-border)] text-xs text-[var(--tami-text-primary)] focus:outline-none focus:border-[#FF6500]"
+                placeholder="Nhập tên sản phẩm..."
+                className="w-full px-4 py-2.5 rounded-2xl bg-[#1D2130] border border-white/[0.1] text-xs text-[#F4F6FB] focus:outline-none focus:border-[#FB923C]"
               />
             </div>
             <div>
-              <label className="text-xs font-bold text-[var(--tami-text-secondary)] block mb-1">Giá sản phẩm</label>
+              <label className="text-xs font-bold text-[#B8BFD0] block mb-1">Giá sản phẩm</label>
               <input
                 type="text"
                 value={productPrice}
                 onChange={(e) => setProductPrice(e.target.value)}
-                placeholder="VD: 550.000 đ"
-                className="w-full px-4 py-2.5 rounded-2xl tami-glass border border-[var(--tami-glass-border)] text-xs text-[var(--tami-text-primary)] focus:outline-none focus:border-[#FF6500]"
+                placeholder="Ví dụ: 550.000 đ"
+                className="w-full px-4 py-2.5 rounded-2xl bg-[#1D2130] border border-white/[0.1] text-xs text-[#F4F6FB] focus:outline-none focus:border-[#FB923C]"
               />
             </div>
             <div>
-              <label className="text-xs font-bold text-[var(--tami-text-secondary)] block mb-1">Mô tả chi tiết</label>
+              <label className="text-xs font-bold text-[#B8BFD0] block mb-1">Mô tả chi tiết</label>
               <textarea
                 rows={2}
                 value={productDesc}
                 onChange={(e) => setProductDesc(e.target.value)}
                 placeholder="Mô tả sản phẩm..."
-                className="w-full p-3 rounded-2xl tami-glass border border-[var(--tami-glass-border)] text-xs text-[var(--tami-text-primary)] focus:outline-none focus:border-[#FF6500]"
+                className="w-full p-3 rounded-2xl bg-[#1D2130] border border-white/[0.1] text-xs text-[#F4F6FB] focus:outline-none focus:border-[#FB923C]"
               />
             </div>
 

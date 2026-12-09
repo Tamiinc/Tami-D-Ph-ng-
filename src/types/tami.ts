@@ -241,6 +241,9 @@ export interface UserProfile {
   lastSeen?: number;
   showLastSeen?: boolean;
   presencePrivacy?: PresencePrivacy;
+  phone?: string;
+  publicPhone?: string;
+  showPhoneTo?: 'everyone' | 'followers' | 'nobody';
   allowEmailSearch?: boolean;
   publicKeyJwk?: JsonWebKey;
   account_id?: string;
@@ -596,6 +599,7 @@ export interface ChatMessage {
   deletedBy?: string;
   deletedByRole?: GroupRole;
   deletedAtMs?: number;
+  editedAtMs?: number;
   mentionsEveryone?: boolean;
   location?: { lat: number; lng: number; address: string; title?: string };
   reminder?: { title: string; remindAtMs: number; repeatMode: string };
@@ -621,6 +625,10 @@ export interface ParticipantSummary {
 export interface UserConversationPref {
   hidden?: boolean;
   muted?: boolean;
+  pinned?: boolean;
+  pinnedAtMs?: number;
+  favorite?: boolean;
+  favoriteAtMs?: number;
   clearedAtMs?: number;
   deletedAtMs?: number;
   markedReadAtMs?: number;
@@ -665,6 +673,11 @@ export interface ChatConversation {
   lockedByUsers?: Record<string, boolean>;
   isHidden?: boolean;
   isMuted?: boolean;
+  isPinned?: boolean;
+  pinnedAtMs?: number;
+  isFavorite?: boolean;
+  favoriteAtMs?: number;
+  isSecret?: boolean;
   clearedAtMs?: number;
   isDeletedForMe?: boolean;
   bubbleStyle?: 'gradient' | 'emerald' | 'indigo' | 'amber' | 'glass';

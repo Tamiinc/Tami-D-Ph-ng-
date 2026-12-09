@@ -67,7 +67,7 @@ export function CreatePollModal({ open, onClose, conversationId }: CreatePollMod
   };
 
   return (
-    <Modal open={open} onClose={onClose} title="Tạo bình chọn nhóm" maxWidthClass="max-w-md">
+    <Modal open={open} onClose={onClose} title="Tạo bình chọn nhóm" maxWidthClass="max-w-md" darkSurface>
       <form onSubmit={handleSubmit} className="space-y-4">
         <div className="space-y-1.5">
           <label className="text-xs font-bold text-[var(--tami-text-secondary)] flex items-center gap-1.5">

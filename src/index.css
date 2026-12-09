@@ -49,6 +49,7 @@
   --tami-text-muted: #8a93a6;
   --tami-accent-text: #fb923c;
   --tami-divider: rgba(255, 255, 255, 0.08);
+  color-scheme: dark;
   --tami-shadow:
     0 calc(8px + var(--glass-shadow) * 24px) calc(16px + var(--glass-shadow) * 42px) -12px rgb(10 12 18 / calc(var(--glass-shadow) * 0.78)),
     inset 0 1px calc(var(--glass-highlight) * 2px) 0 rgb(255 255 255 / calc(var(--glass-highlight) * 0.26));
@@ -230,6 +231,15 @@ html:not(.dark) .tami-scrollbar-track {
 /* Light-mode legible gradient text */
 html:not(.dark) .tami-gradient-text {
   background: linear-gradient(135deg, #7C3AED 0%, #EA580C 55%, #DC2626 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+/* Force dark gradient text inside scoped .dark regions (e.g., Chat) even if html is light */
+html:not(.dark) .dark .tami-gradient-text,
+.dark .tami-gradient-text {
+  background: linear-gradient(135deg, #A855F7 0%, #FB923C 55%, #F87171 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;

@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  ArrowDownUp,
+  CornerUpLeft,
   Download,
   ExternalLink,
   Eye,
-  FileText,
   Film,
   FolderOpen,
   Forward,
@@ -31,12 +32,14 @@ interface MyDocumentsModalProps {
   onClose: () => void;
   messages: ChatMessage[];
   conversationId: string;
+  initialTab?: DocTab;
   onPreviewMessage?: (msg: ChatMessage, resolvedUrl?: string) => void;
   onForwardMessage?: (msg: ChatMessage) => void;
+  onJumpToMessage?: (msgId: string) => void;
   getDecryptKey?: () => Promise<CryptoKey | null>;
 }
 
-type DocTab = 'all' | 'photos' | 'videos' | 'files' | 'links' | 'text';
+export type DocTab = 'all' | 'photos' | 'videos' | 'links' | 'files';
 
 function formatDurationBadge(sec?: number): string {
   if (!sec || sec <= 0) return '';
@@ -115,7 +118,7 @@ function AuthorizedMediaThumb({
 
   if (msg.isEncrypted) {
     return (
-      <div className="w-12 h-12 rounded-xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center shrink-0">
+      <div className="w-12 h-12 rounded-xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center shrink-0 border border-emerald-500/20">
         <Lock strokeWidth={TAMI_ICON_STROKE} className="w-5 h-5" />
       </div>
     );
@@ -123,7 +126,7 @@ function AuthorizedMediaThumb({
 
   if (isVideo) {
     return (
-      <div className="relative w-12 h-12 rounded-xl overflow-hidden shrink-0 bg-black/50 flex items-center justify-center">
+      <div className="relative w-12 h-12 rounded-xl overflow-hidden shrink-0 bg-black/60 border border-white/10 flex items-center justify-center">
         {thumbUrl && !failed ? (
           <img
             src={thumbUrl}
@@ -135,7 +138,7 @@ function AuthorizedMediaThumb({
         ) : (
           <Film strokeWidth={TAMI_ICON_STROKE} className="w-5 h-5 text-white/80" />
         )}
-        <span className="absolute inset-0 bg-black/25 flex items-center justify-center">
+        <span className="absolute inset-0 bg-black/30 flex items-center justify-center">
           <Play className="w-4 h-4 text-white fill-white" />
         </span>
       </div>
@@ -144,14 +147,14 @@ function AuthorizedMediaThumb({
 
   if (!thumbUrl || failed) {
     return (
-      <div className="w-12 h-12 rounded-xl bg-purple-500/15 text-purple-300 flex items-center justify-center shrink-0">
+      <div className="w-12 h-12 rounded-xl bg-purple-500/15 text-purple-300 flex items-center justify-center shrink-0 border border-purple-500/20">
         <ImageIcon strokeWidth={TAMI_ICON_STROKE} className="w-5 h-5" />
       </div>
     );
   }
 
   return (
-    <div className="w-12 h-12 rounded-xl overflow-hidden shrink-0 bg-black/15">
+    <div className="w-12 h-12 rounded-xl overflow-hidden shrink-0 bg-black/30 border border-white/10">
       <SmartImage src={thumbUrl} alt={msg.mediaName || 'Hình ảnh'} className="w-full h-full object-cover" />
     </div>
   );
@@ -162,106 +165,101 @@ export function MyDocumentsModal({
   onClose,
   messages,
   conversationId,
+  initialTab = 'all',
   onPreviewMessage,
   onForwardMessage,
+  onJumpToMessage,
   getDecryptKey,
 }: MyDocumentsModalProps) {
-  const [tab, setTab] = useState<DocTab>('all');
+  const [tab, setTab] = useState<DocTab>(initialTab);
+  const [sortOrder, setSortOrder] = useState<'newest' | 'oldest'>('newest');
   const [searchQuery, setSearchQuery] = useState('');
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [downloadError, setDownloadError] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (open) {
+      setTab(initialTab);
+      setDownloadError(null);
+    }
+  }, [open, initialTab]);
+
   const items = useMemo(() => {
     const list: Array<{
       id: string;
-      type: 'photo' | 'video' | 'file' | 'link' | 'text';
+      type: 'photo' | 'video' | 'file' | 'link';
       title: string;
       subtitle: string;
       url?: string;
       size?: number;
       mimeType?: string;
+      createdAtMs: number;
       createdAt: string;
       msg: ChatMessage;
     }> = [];
 
     for (const m of messages) {
       if (m.isDeleted) continue;
+      const ts = m.createdAtMs || 0;
 
       if (m.mediaUrl && (m.mediaType === 'image' || Boolean(m.mediaMimeType?.startsWith('image/')))) {
         list.push({
           id: `item-${m.id}-img`,
           type: 'photo',
           title: m.mediaName || 'Hình ảnh',
-          subtitle: `${m.mediaSize ? `${formatFileSize(m.mediaSize)} · ` : ''}${m.createdAt}`,
+          subtitle: [m.mediaSize ? formatFileSize(m.mediaSize) : null, m.senderName, m.createdAt].filter(Boolean).join(' · '),
           url: m.mediaUrl,
           size: m.mediaSize,
           mimeType: m.mediaMimeType,
+          createdAtMs: ts,
           createdAt: m.createdAt,
           msg: m,
         });
       } else if (m.mediaUrl && (m.mediaType === 'video' || Boolean(m.mediaMimeType?.startsWith('video/')))) {
         const dur = formatDurationBadge(m.audioDuration || m.mediaDuration);
-        const parts = [
-          dur ? dur : null,
-          m.mediaSize ? formatFileSize(m.mediaSize) : null,
-          m.createdAt,
-        ].filter(Boolean);
         list.push({
           id: `item-${m.id}-vid`,
           type: 'video',
           title: m.mediaName || 'Video',
-          subtitle: parts.join(' · '),
+          subtitle: [dur || null, m.mediaSize ? formatFileSize(m.mediaSize) : null, m.senderName, m.createdAt].filter(Boolean).join(' · '),
           url: m.mediaUrl,
           size: m.mediaSize,
           mimeType: m.mediaMimeType,
+          createdAtMs: ts,
           createdAt: m.createdAt,
           msg: m,
         });
       } else if (m.mediaUrl && m.mediaType !== 'sticker') {
         const meta = getFileCategoryMeta(m.mediaName, m.mediaMimeType);
-        const parts = [
-          meta.label,
-          m.mediaSize ? formatFileSize(m.mediaSize) : null,
-          m.createdAt,
-        ].filter(Boolean);
         list.push({
           id: `item-${m.id}-file`,
           type: 'file',
-          title: m.mediaName || 'Tệp đính kèm',
-          subtitle: parts.join(' · '),
+          title: m.mediaName || 'Tài liệu đính kèm',
+          subtitle: [meta.label, m.mediaSize ? formatFileSize(m.mediaSize) : null, m.senderName, m.createdAt].filter(Boolean).join(' · '),
           url: m.mediaUrl,
           size: m.mediaSize,
           mimeType: m.mediaMimeType,
+          createdAtMs: ts,
           createdAt: m.createdAt,
           msg: m,
         });
       }
 
       const urlRegex = /(https?:\/\/[^\s]+)/g;
-      const foundUrls = m.content ? m.content.match(urlRegex) : null;
+      const foundUrls = m.content && !m.isEncrypted ? m.content.match(urlRegex) : null;
       if (foundUrls) {
         for (const u of foundUrls) {
           list.push({
             id: `item-${m.id}-link-${u}`,
             type: 'link',
             title: u,
-            subtitle: m.createdAt,
+            subtitle: [m.senderName, m.createdAt].filter(Boolean).join(' · '),
             url: u,
+            createdAtMs: ts,
             createdAt: m.createdAt,
             msg: m,
           });
         }
-      }
-
-      if (m.content && !foundUrls && !m.mediaUrl) {
-        list.push({
-          id: `item-${m.id}-txt`,
-          type: 'text',
-          title: m.content.slice(0, 120),
-          subtitle: m.createdAt,
-          createdAt: m.createdAt,
-          msg: m,
-        });
       }
     }
 
@@ -270,16 +268,21 @@ export function MyDocumentsModal({
       if (tab === 'videos' && item.type !== 'video') return false;
       if (tab === 'files' && item.type !== 'file') return false;
       if (tab === 'links' && item.type !== 'link') return false;
-      if (tab === 'text' && item.type !== 'text') return false;
       if (searchQuery.trim()) {
         const q = searchQuery.toLowerCase();
-        return item.title.toLowerCase().includes(q) || item.subtitle.toLowerCase().includes(q);
+        return (
+          item.title.toLowerCase().includes(q) ||
+          item.subtitle.toLowerCase().includes(q)
+        );
       }
       return true;
     });
 
-    return filtered.reverse();
-  }, [messages, tab, searchQuery]);
+    filtered.sort((a, b) =>
+      sortOrder === 'newest' ? b.createdAtMs - a.createdAtMs : a.createdAtMs - b.createdAtMs
+    );
+    return filtered;
+  }, [messages, tab, searchQuery, sortOrder]);
 
   const handleDownloadItem = async (itemId: string, msg: ChatMessage, title: string, mimeType?: string) => {
     if (downloadingId) return;
@@ -297,70 +300,87 @@ export function MyDocumentsModal({
         decryptKey: key,
       });
     } catch (err: any) {
-      setDownloadError(err?.message || 'Không thể tải tệp xuống.');
+      setDownloadError(err?.message || 'Không thể tải tệp xuống hoặc chưa đủ quyền truy cập.');
     } finally {
       setDownloadingId(null);
     }
   };
 
   return (
-    <Modal open={open} onClose={onClose} title="Kho tệp, Ảnh & Video đã chia sẻ" maxWidthClass="max-w-3xl">
+    <Modal
+      open={open}
+      onClose={onClose}
+      title="Thư viện ảnh, video, liên kết & tài liệu"
+      maxWidthClass="max-w-3xl"
+      darkSurface
+    >
       <div className="space-y-4">
-        <div className="space-y-3">
-          <div className="relative">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+          <div className="relative flex-1">
             <Search
               strokeWidth={TAMI_ICON_STROKE}
-              className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--tami-text-muted)]"
+              className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#8A93A6]"
             />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Tìm kiếm video, tệp, ảnh, liên kết..."
-              className="w-full pl-10 pr-4 py-2.5 rounded-2xl tami-glass border border-[var(--tami-glass-border)] text-xs text-[var(--tami-text-primary)] placeholder-[var(--tami-text-muted)] focus:outline-none focus:border-[#FF6500]"
+              placeholder="Tìm theo tên tệp, người gửi hoặc đường dẫn..."
+              className="w-full pl-10 pr-4 py-2.5 rounded-2xl bg-[#1D2130] border border-white/[0.1] text-xs text-[#F4F6FB] placeholder-[#8A93A6] focus:outline-none focus:border-[#FB923C]"
             />
           </div>
 
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
-            {[
-              { id: 'all' as DocTab, label: 'Tất cả' },
-              { id: 'photos' as DocTab, label: 'Ảnh' },
-              { id: 'videos' as DocTab, label: 'Video' },
-              { id: 'files' as DocTab, label: 'File' },
-              { id: 'links' as DocTab, label: 'Link' },
-              { id: 'text' as DocTab, label: 'Văn bản' },
-            ].map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => setTab(t.id)}
-                className={`px-3.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all ${
-                  tab === t.id
-                    ? 'tami-accent-gradient text-white shadow-sm'
-                    : 'tami-glass-subtle text-[var(--tami-text-secondary)] hover:text-[var(--tami-text-primary)]'
-                }`}
-              >
-                {t.label}
-              </button>
-            ))}
-          </div>
+          <button
+            type="button"
+            onClick={() => setSortOrder((prev) => (prev === 'newest' ? 'oldest' : 'newest'))}
+            className="min-h-[38px] px-3.5 rounded-2xl bg-[#1D2130] hover:bg-[#252A3D] border border-white/[0.1] text-xs font-semibold text-[#F4F6FB] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
+          >
+            <ArrowDownUp strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5 text-[#FB923C]" />
+            <span>{sortOrder === 'newest' ? 'Mới nhất trước' : 'Cũ nhất trước'}</span>
+          </button>
+        </div>
+
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+          {[
+            { id: 'all' as DocTab, label: 'Tất cả' },
+            { id: 'photos' as DocTab, label: 'Ảnh' },
+            { id: 'videos' as DocTab, label: 'Video' },
+            { id: 'links' as DocTab, label: 'Liên kết' },
+            { id: 'files' as DocTab, label: 'Tài liệu' },
+          ].map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setTab(t.id)}
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition-colors ${
+                tab === t.id
+                  ? 'tami-gradient text-white shadow-sm'
+                  : 'bg-white/[0.06] text-[#B8BFD0] hover:bg-white/[0.12] hover:text-white'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
         </div>
 
         {downloadError && (
-          <p className="text-xs font-semibold text-red-400 px-1">{downloadError}</p>
+          <p className="text-xs font-semibold text-red-400 bg-red-500/10 border border-red-500/25 rounded-xl px-3 py-2">
+            {downloadError}
+          </p>
         )}
 
-        <div className="space-y-2 max-h-[60vh] overflow-y-auto pr-1">
+        <div className="space-y-2 max-h-[58vh] overflow-y-auto pr-1">
           {items.length === 0 ? (
-            <div className="py-16 text-center space-y-2">
-              <div className="w-12 h-12 rounded-2xl tami-glass-subtle flex items-center justify-center mx-auto text-[var(--tami-text-muted)]">
+            <div className="py-16 text-center space-y-2.5">
+              <div className="w-12 h-12 rounded-2xl bg-white/[0.06] border border-white/[0.08] flex items-center justify-center mx-auto text-[#8A93A6]">
                 <FolderOpen strokeWidth={TAMI_ICON_STROKE} className="w-6 h-6" />
               </div>
-              <p className="text-xs text-[var(--tami-text-muted)]">Không tìm thấy nội dung chia sẻ nào.</p>
+              <p className="text-xs text-[#8A93A6]">
+                Chưa có ảnh, video, liên kết hoặc tài liệu nào phù hợp trong hội thoại này.
+              </p>
             </div>
           ) : (
             items.map((item) => {
-              const meta = getFileCategoryMeta(item.title, item.mimeType);
               const canPreview =
                 Boolean(onPreviewMessage) &&
                 (item.type === 'photo' ||
@@ -374,7 +394,7 @@ export function MyDocumentsModal({
               return (
                 <div
                   key={item.id}
-                  className="p-3 rounded-2xl tami-glass border border-[var(--tami-glass-border)] flex items-center justify-between gap-3 hover:bg-[var(--tami-glass-subtle)] transition-colors"
+                  className="p-3 rounded-2xl bg-[#1A1E2B]/90 border border-white/[0.08] flex items-center justify-between gap-3 hover:bg-[#222738] transition-colors"
                 >
                   <div className="flex items-center gap-3 min-w-0 flex-1">
                     {item.type === 'photo' || item.type === 'video' ? (
@@ -389,37 +409,48 @@ export function MyDocumentsModal({
                         mimeType={item.mimeType}
                         size={40}
                       />
-                    ) : item.type === 'link' ? (
-                      <div className="w-12 h-12 rounded-xl bg-blue-500/15 text-blue-400 flex items-center justify-center shrink-0">
-                        <LinkIcon strokeWidth={TAMI_ICON_STROKE} className="w-5 h-5" />
-                      </div>
                     ) : (
-                      <div className="w-12 h-12 rounded-xl bg-purple-500/15 text-purple-400 flex items-center justify-center shrink-0">
-                        <FileText strokeWidth={TAMI_ICON_STROKE} className="w-5 h-5" />
+                      <div className="w-12 h-12 rounded-xl bg-sky-500/15 text-sky-400 border border-sky-500/20 flex items-center justify-center shrink-0">
+                        <LinkIcon strokeWidth={TAMI_ICON_STROKE} className="w-5 h-5" />
                       </div>
                     )}
 
                     <div className="min-w-0 flex-1">
                       <p
-                        className="text-xs font-bold text-[var(--tami-text-primary)] line-clamp-2 break-words [overflow-wrap:anywhere]"
+                        className="text-xs font-bold text-[#F4F6FB] line-clamp-2 break-words [overflow-wrap:anywhere]"
                         title={item.title}
                       >
                         {item.title}
                       </p>
-                      <p className="text-[10px] text-[var(--tami-text-muted)] truncate mt-0.5">
+                      <p className="text-[11px] text-[#8A93A6] truncate mt-0.5 tabular-nums">
                         {item.subtitle}
                       </p>
                     </div>
                   </div>
 
                   <div className="flex items-center gap-1 shrink-0">
+                    {onJumpToMessage && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onJumpToMessage(item.msg.id);
+                          onClose();
+                        }}
+                        title="Mở lại tin nhắn gốc"
+                        aria-label="Mở lại tin nhắn gốc"
+                        className="w-9 h-9 rounded-xl bg-white/[0.06] hover:bg-white/[0.14] text-[#B8BFD0] hover:text-white flex items-center justify-center transition-colors"
+                      >
+                        <CornerUpLeft strokeWidth={TAMI_ICON_STROKE} className="w-4 h-4" />
+                      </button>
+                    )}
+
                     {canPreview && (
                       <button
                         type="button"
                         onClick={() => onPreviewMessage?.(item.msg)}
                         title={item.type === 'video' ? 'Phát video' : 'Xem trước'}
                         aria-label={item.type === 'video' ? 'Phát video' : 'Xem trước'}
-                        className="w-9 h-9 rounded-xl tami-glass-subtle text-[var(--tami-text-primary)] hover:text-[#FF6500] flex items-center justify-center"
+                        className="w-9 h-9 rounded-xl bg-white/[0.06] hover:bg-white/[0.14] text-[#F4F6FB] hover:text-[#FB923C] flex items-center justify-center transition-colors"
                       >
                         {item.type === 'video' ? (
                           <Play strokeWidth={TAMI_ICON_STROKE} className="w-4 h-4" />
@@ -438,7 +469,7 @@ export function MyDocumentsModal({
                         }
                         title="Tải xuống"
                         aria-label="Tải xuống"
-                        className="w-9 h-9 rounded-xl tami-glass-subtle text-[var(--tami-text-primary)] hover:text-[#FF6500] flex items-center justify-center disabled:opacity-50"
+                        className="w-9 h-9 rounded-xl bg-white/[0.06] hover:bg-white/[0.14] text-[#F4F6FB] hover:text-[#FB923C] flex items-center justify-center disabled:opacity-50 transition-colors"
                       >
                         {downloadingId === item.id ? (
                           <TamiGradientSpinner size={15} />
@@ -457,7 +488,7 @@ export function MyDocumentsModal({
                         }}
                         title="Chuyển tiếp"
                         aria-label="Chuyển tiếp"
-                        className="w-9 h-9 rounded-xl tami-glass-subtle text-[var(--tami-text-primary)] hover:text-[#FF6500] flex items-center justify-center"
+                        className="w-9 h-9 rounded-xl bg-white/[0.06] hover:bg-white/[0.14] text-[#F4F6FB] hover:text-[#FB923C] flex items-center justify-center transition-colors"
                       >
                         <Forward strokeWidth={TAMI_ICON_STROKE} className="w-4 h-4" />
                       </button>
@@ -470,7 +501,7 @@ export function MyDocumentsModal({
                         rel="noopener noreferrer"
                         title="Mở liên kết"
                         aria-label="Mở liên kết"
-                        className="w-9 h-9 rounded-xl tami-glass-subtle text-[var(--tami-text-primary)] hover:text-[#FF6500] flex items-center justify-center"
+                        className="w-9 h-9 rounded-xl bg-white/[0.06] hover:bg-white/[0.14] text-[#F4F6FB] hover:text-[#FB923C] flex items-center justify-center transition-colors"
                       >
                         <ExternalLink strokeWidth={TAMI_ICON_STROKE} className="w-4 h-4" />
                       </a>

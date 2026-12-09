@@ -481,6 +481,7 @@ export function GroupManagementModal({
         onClose={onClose}
         title="Thông tin liên hệ & Quyền riêng tư"
         maxWidthClass="max-w-md"
+        darkSurface
       >
         <div className="space-y-4">
           <div className="flex items-center gap-3.5 p-3.5 rounded-2xl tami-glass-subtle">
@@ -529,7 +530,7 @@ export function GroupManagementModal({
                   value={aliasInput}
                   onChange={(e) => setAliasInput(e.target.value)}
                   placeholder={`Đặt tên gợi nhớ cho ${directPeerOriginalName}...`}
-                  className="flex-1 min-h-[38px] px-3 rounded-xl bg-black/10 dark:bg-white/10 text-xs text-[var(--tami-text-primary)] focus:outline-none focus:ring-2 focus:ring-[#FF6500]"
+                  className="flex-1 min-h-[38px] px-3 rounded-xl bg-white/10 text-xs text-[#F4F6FB] focus:outline-none focus:ring-2 focus:ring-[#FF6500]"
                 />
                 <GradientButton
                   size="sm"
@@ -591,7 +592,7 @@ export function GroupManagementModal({
                     value={reportReason}
                     onChange={(e) => setReportReason(e.target.value)}
                     placeholder="Mô tả lý do báo cáo..."
-                    className="w-full p-2.5 rounded-xl bg-black/10 dark:bg-white/10 text-xs text-[var(--tami-text-primary)] resize-none focus:outline-none"
+                    className="w-full p-2.5 rounded-xl bg-white/10 text-xs text-[#F4F6FB] resize-none focus:outline-none"
                   />
                   <div className="flex justify-end">
                     <GradientButton type="submit" size="sm" disabled={busyAction}>
@@ -614,6 +615,7 @@ export function GroupManagementModal({
         onClose={onClose}
         title={`Quản lý nhóm · ${conversation.participantName}`}
         maxWidthClass="max-w-2xl"
+        darkSurface
       >
         <div className="space-y-4">
           {/* Role indicator & Tabs */}
@@ -732,7 +734,7 @@ export function GroupManagementModal({
                   </span>
                 </div>
                 <div className="flex items-center gap-2">
-                  <code className="flex-1 px-3 py-2 rounded-xl bg-black/15 dark:bg-white/10 text-xs font-mono font-bold tracking-wider text-[var(--tami-text-primary)]">
+                  <code className="flex-1 px-3 py-2 rounded-xl bg-white/10 text-xs font-mono font-bold tracking-wider text-[#F4F6FB]">
                     {conversation.inviteCode || 'Chưa có mã mời'}
                   </code>
                   {conversation.inviteCode && (
@@ -866,7 +868,7 @@ export function GroupManagementModal({
                     value={reportReason}
                     onChange={(e) => setReportReason(e.target.value)}
                     placeholder="Nhập nội dung cần báo cáo tới ban quản trị..."
-                    className="w-full p-2.5 rounded-xl bg-black/10 dark:bg-white/10 text-xs text-[var(--tami-text-primary)] resize-none focus:outline-none"
+                    className="w-full p-2.5 rounded-xl bg-white/10 text-xs text-[#F4F6FB] resize-none focus:outline-none"
                   />
                   <div className="flex justify-end">
                     <GradientButton type="submit" size="sm" disabled={busyAction}>
@@ -929,7 +931,7 @@ export function GroupManagementModal({
                     value={addSearchText}
                     onChange={(e) => setAddSearchText(e.target.value)}
                     placeholder="Nhập tên hoặc @username..."
-                    className="w-full min-h-[36px] px-3 rounded-xl bg-black/10 dark:bg-white/10 text-xs text-[var(--tami-text-primary)] focus:outline-none"
+                    className="w-full min-h-[36px] px-3 rounded-xl bg-white/10 text-xs text-[#F4F6FB] focus:outline-none"
                   />
                   <div className="max-h-40 overflow-y-auto divide-y divide-[var(--tami-divider)]">
                     {addCandidates.length === 0 ? (
@@ -1167,7 +1169,7 @@ export function GroupManagementModal({
                               value={memberAliasValue}
                               onChange={(e) => setMemberAliasValue(e.target.value)}
                               placeholder={`Tên gợi nhớ riêng cho ${m.name}...`}
-                              className="flex-1 min-h-[32px] px-2.5 rounded-lg bg-black/15 dark:bg-white/10 text-[11px] text-[var(--tami-text-primary)] focus:outline-none"
+                              className="flex-1 min-h-[32px] px-2.5 rounded-lg bg-white/10 text-[11px] text-[#F4F6FB] focus:outline-none"
                             />
                             <button
                               type="button"
@@ -1535,6 +1537,7 @@ export function GroupManagementModal({
         aspectRatio={cropMediaMode === 'avatar' ? 1 : 16 / 5}
         circleMask={cropMediaMode === 'avatar'}
         outputWidth={cropMediaMode === 'avatar' ? 512 : 1280}
+        darkSurface
         onSaveCropped={handleSaveGroupMedia}
       />
     </>

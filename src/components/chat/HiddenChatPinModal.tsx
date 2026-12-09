@@ -181,7 +181,7 @@ export function HiddenChatPinModal({
         : dict.hiddenPin.unlockDesc;
 
   return (
-    <Modal open={open} onClose={onClose} title={title} maxWidthClass="max-w-sm">
+    <Modal open={open} onClose={onClose} title={title} maxWidthClass="max-w-sm" darkSurface>
       <div className="flex flex-col items-center text-center space-y-5 pt-1 pb-2">
         <div className="w-12 h-12 rounded-full tami-gradient text-white flex items-center justify-center shadow-[0_8px_22px_rgba(255,101,0,0.35)]">
           {step === 'unlock' ? (
@@ -211,7 +211,7 @@ export function HiddenChatPinModal({
                 className={`w-4 h-4 rounded-full transition-all duration-150 ${
                   filled
                     ? 'scale-110 bg-gradient-to-br from-[#FFB300] via-[#FF6500] to-[#FF1600] shadow-[0_0_12px_rgba(255,101,0,0.65)] ring-2 ring-white/30'
-                    : 'bg-black/25 dark:bg-black/55 border border-white/15 shadow-[inset_0_2px_5px_rgba(0,0,0,0.75)]'
+                    : 'bg-black/55 border border-white/15 shadow-[inset_0_2px_5px_rgba(0,0,0,0.75)]'
                 }`}
               />
             );
@@ -237,7 +237,7 @@ export function HiddenChatPinModal({
                   disabled={busy}
                   onClick={handleClear}
                   aria-label="Reset PIN input"
-                  className="w-16 h-16 sm:w-[70px] sm:h-[70px] rounded-full aspect-square flex flex-col items-center justify-center text-[var(--tami-text-secondary)] hover:text-[var(--tami-text-primary)] bg-gradient-to-b from-black/35 to-black/15 dark:from-[#0f131d] dark:to-[#1d2232] border border-white/10 shadow-[inset_0_4px_10px_rgba(0,0,0,0.75),inset_0_-1px_2px_rgba(255,255,255,0.14),0_1px_0_rgba(255,255,255,0.08)] active:translate-y-0.5 active:scale-95 active:shadow-[inset_0_7px_16px_rgba(0,0,0,0.9)] transition-all disabled:opacity-45"
+                  className="w-16 h-16 sm:w-[70px] sm:h-[70px] rounded-full aspect-square flex flex-col items-center justify-center text-[#B8BFD0] hover:text-white bg-gradient-to-b from-[#0f131d] to-[#1d2232] border border-white/10 shadow-[inset_0_4px_10px_rgba(0,0,0,0.75),inset_0_-1px_2px_rgba(255,255,255,0.14),0_1px_0_rgba(255,255,255,0.08)] active:translate-y-0.5 active:scale-95 active:shadow-[inset_0_7px_16px_rgba(0,0,0,0.9)] transition-all disabled:opacity-45"
                 >
                   <RotateCcw className="w-4 h-4" />
                 </button>
@@ -251,7 +251,7 @@ export function HiddenChatPinModal({
                   disabled={busy}
                   onClick={handleBackspace}
                   aria-label="Backspace"
-                  className="w-16 h-16 sm:w-[70px] sm:h-[70px] rounded-full aspect-square flex flex-col items-center justify-center text-[var(--tami-text-secondary)] hover:text-[var(--tami-text-primary)] bg-gradient-to-b from-black/35 to-black/15 dark:from-[#0f131d] dark:to-[#1d2232] border border-white/10 shadow-[inset_0_4px_10px_rgba(0,0,0,0.75),inset_0_-1px_2px_rgba(255,255,255,0.14),0_1px_0_rgba(255,255,255,0.08)] active:translate-y-0.5 active:scale-95 active:shadow-[inset_0_7px_16px_rgba(0,0,0,0.9)] transition-all disabled:opacity-45"
+                  className="w-16 h-16 sm:w-[70px] sm:h-[70px] rounded-full aspect-square flex flex-col items-center justify-center text-[#B8BFD0] hover:text-white bg-gradient-to-b from-[#0f131d] to-[#1d2232] border border-white/10 shadow-[inset_0_4px_10px_rgba(0,0,0,0.75),inset_0_-1px_2px_rgba(255,255,255,0.14),0_1px_0_rgba(255,255,255,0.08)] active:translate-y-0.5 active:scale-95 active:shadow-[inset_0_7px_16px_rgba(0,0,0,0.9)] transition-all disabled:opacity-45"
                 >
                   <Delete className="w-5 h-5" />
                 </button>
@@ -263,7 +263,7 @@ export function HiddenChatPinModal({
                 type="button"
                 disabled={busy}
                 onClick={() => handlePressDigit(btn.key)}
-                className="w-16 h-16 sm:w-[70px] sm:h-[70px] rounded-full aspect-square flex flex-col items-center justify-center text-[var(--tami-text-primary)] bg-gradient-to-b from-black/35 to-black/10 dark:from-[#0e121c] dark:to-[#1c2233] hover:brightness-110 border border-white/10 shadow-[inset_0_4px_11px_rgba(0,0,0,0.78),inset_0_-1px_2px_rgba(255,255,255,0.16),0_1px_0_rgba(255,255,255,0.09)] active:translate-y-0.5 active:scale-95 active:shadow-[inset_0_7px_16px_rgba(0,0,0,0.92)] transition-all disabled:opacity-45"
+                className="w-16 h-16 sm:w-[70px] sm:h-[70px] rounded-full aspect-square flex flex-col items-center justify-center text-[#F4F6FB] bg-gradient-to-b from-[#0e121c] to-[#1c2233] hover:brightness-110 border border-white/10 shadow-[inset_0_4px_11px_rgba(0,0,0,0.78),inset_0_-1px_2px_rgba(255,255,255,0.16),0_1px_0_rgba(255,255,255,0.09)] active:translate-y-0.5 active:scale-95 active:shadow-[inset_0_7px_16px_rgba(0,0,0,0.92)] transition-all disabled:opacity-45"
               >
                 <span className="text-xl sm:text-2xl font-bold leading-none tabular-nums">
                   {btn.key}

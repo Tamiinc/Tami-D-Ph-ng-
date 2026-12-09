@@ -79,6 +79,11 @@
           "enum": ["everyone", "followers", "nobody"],
           "description": "Granular presence visibility control"
         },
+        "phone": { "type": "string", "maxLength": 30 },
+        "showPhoneTo": {
+          "type": "string",
+          "enum": ["everyone", "followers", "nobody"]
+        },
         "joinedAt": {
           "type": "string",
           "description": "Date string when user joined (MM/YYYY)"
@@ -125,6 +130,8 @@
         "username": { "type": "string", "maxLength": 50 },
         "avatarUrl": { "type": "string" },
         "presencePrivacy": { "type": "string", "enum": ["everyone", "followers", "nobody"] },
+        "publicPhone": { "type": ["string", "null"], "maxLength": 30 },
+        "showPhoneTo": { "type": "string", "enum": ["everyone", "followers", "nobody"] },
         "verificationStatus": { "type": "string" },
         "verificationType": { "type": "string" },
         "verifiedAtMs": { "type": "number" },
@@ -425,7 +432,8 @@
         "previousFileVersions": { "type": "array" },
         "isDeleted": { "type": "boolean" },
         "deletedBy": { "type": "string" },
-        "deletedAtMs": { "type": "number" }
+        "deletedAtMs": { "type": "number" },
+        "editedAtMs": { "type": "number" }
       },
       "required": ["senderId", "content", "createdAtMs"]
     }

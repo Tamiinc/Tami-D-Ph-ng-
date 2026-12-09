@@ -156,6 +156,8 @@ service cloud.firestore {
                     && (!('allowEmailSearch' in request.resource.data) || request.resource.data.allowEmailSearch is bool)
                     && (!('showLastSeen' in request.resource.data) || request.resource.data.showLastSeen is bool)
                     && (!('presencePrivacy' in request.resource.data) || request.resource.data.presencePrivacy in ['everyone', 'followers', 'nobody'])
+                    && (!('phone' in request.resource.data) || request.resource.data.phone == null || (request.resource.data.phone is string && request.resource.data.phone.size() <= 30))
+                    && (!('showPhoneTo' in request.resource.data) || request.resource.data.showPhoneTo in ['everyone', 'followers', 'nobody'])
                     && (!('postsCount' in request.resource.data) || request.resource.data.postsCount == 0)
                     && (!('followersCount' in request.resource.data) || request.resource.data.followersCount == 0)
                     && (!('followingCount' in request.resource.data) || request.resource.data.followingCount == 0)
@@ -181,6 +183,7 @@ service cloud.firestore {
                     && !('sessionRevokedAtMs' in request.resource.data)
                     && request.resource.data.keys().hasOnly([
                       'uid', 'name', 'displayName', 'username', 'email', 'bio', 'location',
+                      'phone', 'showPhoneTo',
                       'roleLabel', 'accountKind', 'category', 'website', 'publicContact', 'links',
                       'pinnedPostId', 'featuredJournalId', 'featuredEventId', 'featuredLink', 'importantNotice',
                       'businessAdmins', 'businessAdminUids',
@@ -219,8 +222,11 @@ service cloud.firestore {
                       && (!('allowEmailSearch' in request.resource.data) || request.resource.data.allowEmailSearch == null || request.resource.data.allowEmailSearch is bool)
                       && (!('showLastSeen' in request.resource.data) || request.resource.data.showLastSeen == null || request.resource.data.showLastSeen is bool)
                       && (!('presencePrivacy' in request.resource.data) || request.resource.data.presencePrivacy in ['everyone', 'followers', 'nobody'])
+                      && (!('phone' in request.resource.data) || request.resource.data.phone == null || (request.resource.data.phone is string && request.resource.data.phone.size() <= 30))
+                      && (!('showPhoneTo' in request.resource.data) || request.resource.data.showPhoneTo in ['everyone', 'followers', 'nobody'])
                       && request.resource.data.keys().hasOnly([
                         'uid', 'name', 'displayName', 'username', 'email', 'bio', 'location',
+                        'phone', 'showPhoneTo',
                         'roleLabel', 'accountKind', 'category', 'website', 'publicContact', 'links',
                         'pinnedPostId', 'featuredJournalId', 'featuredEventId', 'featuredLink', 'importantNotice',
                         'businessAdmins', 'businessAdminUids',
@@ -353,9 +359,12 @@ service cloud.firestore {
                     && (!('searchTokens' in request.resource.data) || (request.resource.data.searchTokens is list && request.resource.data.searchTokens.size() <= 80))
                     && (!('allowEmailSearch' in request.resource.data) || request.resource.data.allowEmailSearch is bool)
                     && (!('presencePrivacy' in request.resource.data) || request.resource.data.presencePrivacy in ['everyone', 'followers', 'nobody'])
+                    && (!('publicPhone' in request.resource.data) || request.resource.data.publicPhone == null || (request.resource.data.publicPhone is string && request.resource.data.publicPhone.size() <= 30))
+                    && (!('showPhoneTo' in request.resource.data) || request.resource.data.showPhoneTo in ['everyone', 'followers', 'nobody'])
                     && validSearchableEmailPolicy()
                     && request.resource.data.keys().hasOnly([
                       'uid', 'name', 'displayName', 'username', 'bio', 'location',
+                      'publicPhone', 'showPhoneTo',
                       'roleLabel', 'accountKind', 'category', 'website', 'publicContact', 'links',
                       'pinnedPostId', 'featuredJournalId', 'featuredEventId', 'featuredLink', 'importantNotice',
                       'businessAdmins', 'businessAdminUids',
@@ -392,6 +401,8 @@ service cloud.firestore {
                       && (!('searchTokens' in request.resource.data) || (request.resource.data.searchTokens is list && request.resource.data.searchTokens.size() <= 80))
                       && (!('allowEmailSearch' in request.resource.data) || request.resource.data.allowEmailSearch is bool)
                       && (!('presencePrivacy' in request.resource.data) || request.resource.data.presencePrivacy in ['everyone', 'followers', 'nobody'])
+                      && (!('publicPhone' in request.resource.data) || request.resource.data.publicPhone == null || (request.resource.data.publicPhone is string && request.resource.data.publicPhone.size() <= 30))
+                      && (!('showPhoneTo' in request.resource.data) || request.resource.data.showPhoneTo in ['everyone', 'followers', 'nobody'])
                       && (!('accountKind' in request.resource.data) || request.resource.data.accountKind in ['personal', 'business'])
                       && (!('links' in request.resource.data) || request.resource.data.links == null || (request.resource.data.links is list && request.resource.data.links.size() <= 12))
                       && (!('businessAdmins' in request.resource.data) || request.resource.data.businessAdmins == null || (request.resource.data.businessAdmins is list && request.resource.data.businessAdmins.size() <= 20))
@@ -400,6 +411,7 @@ service cloud.firestore {
                       && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['account_status'])
                       && request.resource.data.keys().hasOnly([
                         'uid', 'name', 'displayName', 'username', 'bio', 'location',
+                        'publicPhone', 'showPhoneTo',
                         'roleLabel', 'accountKind', 'category', 'website', 'publicContact', 'links',
                         'pinnedPostId', 'featuredJournalId', 'featuredEventId', 'featuredLink', 'importantNotice',
                         'businessAdmins', 'businessAdminUids',
@@ -821,6 +833,13 @@ service cloud.firestore {
                         && (
                           convId == ('dm_' + request.resource.data.participantIds[0] + '_' + request.resource.data.participantIds[1])
                           || convId == ('dm_' + request.resource.data.participantIds[1] + '_' + request.resource.data.participantIds[0])
+                          || (
+                            request.resource.data.get('isSecret', false) == true
+                            && (
+                              convId == ('sec_' + request.resource.data.participantIds[0] + '_' + request.resource.data.participantIds[1])
+                              || convId == ('sec_' + request.resource.data.participantIds[1] + '_' + request.resource.data.participantIds[0])
+                            )
+                          )
                         )
                       )
                       || (
@@ -1054,12 +1073,15 @@ service cloud.firestore {
                       && request.resource.data.get('expiresAtMs', null) == resource.data.get('expiresAtMs', null)
                       && request.resource.data.get('isSystemNotice', false) == resource.data.get('isSystemNotice', false)
                       && (
-                        // Sender editing own message content only
+                        // Sender editing own non-deleted, non-encrypted message content only
                         (
                           resource.data.senderId == request.auth.uid
                           && resource.data.get('isSystemNotice', false) != true
+                          && resource.data.get('isDeleted', false) != true
+                          && resource.data.get('isEncrypted', false) != true
                           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['content', 'editedAtMs', 'updatedAt'])
                           && request.resource.data.content is string
+                          && request.resource.data.content.size() > 0
                           && request.resource.data.content.size() <= 10000
                         )
                         // Sender or group moderator replacing an attached file with version history

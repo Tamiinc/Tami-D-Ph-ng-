@@ -21,13 +21,27 @@ export interface IceConfigResult {
   iceServers: IceServerEntry[];
   turnConfigured: boolean;
   ttlSeconds: number;
-  mode: 'coturn_hmac' | 'turn_static' | 'cloudflare_turn' | 'metered_turn' | 'stun_only';
+  mode:
+    | 'coturn_hmac'
+    | 'turn_static'
+    | 'cloudflare_turn'
+    | 'metered_turn'
+    | 'xirsys_turn'
+    | 'stun_only';
   forceRelay?: boolean;
 }
 
 const DEFAULT_STUN_SERVERS: IceServerEntry[] = [
-  { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
-  { urls: 'stun:stun.cloudflare.com:3478' },
+  {
+    urls: [
+      'stun:stun.l.google.com:19302',
+      'stun:stun1.l.google.com:19302',
+      'stun:stun.cloudflare.com:3478',
+      'stun:stun.relay.metered.ca:80',
+      'stun:stun.nextcloud.com:443',
+      'stun:stun.voip.blackberry.com:3478',
+    ],
+  },
 ];
 
 /**
@@ -99,7 +113,8 @@ export function buildIceConfigForUser(uid: string, ttlSeconds = 3600): IceConfig
  * 1) coturn HMAC-SHA1 (`TURN_URLS` + `TURN_SECRET`)
  * 2) Cloudflare Calls TURN (`CLOUDFLARE_TURN_KEY_ID` + `CLOUDFLARE_TURN_API_TOKEN`) — TLS/443 VPN/DNS/4G bypass
  * 3) Metered.ca Dynamic TURN (`METERED_DOMAIN` + `METERED_SECRET_KEY`)
- * 4) Static TURN (`TURN_URLS` + `TURN_USERNAME` + `TURN_CREDENTIAL`)
+ * 4) Xirsys Global TURN (`XIRSYS_IDENT` + `XIRSYS_SECRET` + `XIRSYS_CHANNEL`)
+ * 5) Static TURN (`TURN_URLS` + `TURN_USERNAME` + `TURN_CREDENTIAL`)
  */
 export async function resolveIceConfigForUser(uid: string, ttlSeconds = 3600): Promise<IceConfigResult> {
   const local = buildIceConfigForUser(uid, ttlSeconds);
@@ -184,6 +199,51 @@ export async function resolveIceConfigForUser(uid: string, ttlSeconds = 3600): P
       }
     } catch (err) {
       logServerError('metered_turn_fetch_failed', err, { uid });
+    }
+  }
+
+  // Xirsys Global Dynamic TURN API (global multi-region relays supporting UDP/TCP/TLS 443)
+  const xirsysIdent = (process.env.XIRSYS_IDENT || '').trim();
+  const xirsysSecret = (process.env.XIRSYS_SECRET || '').trim();
+  const xirsysChannel = (process.env.XIRSYS_CHANNEL || '').trim();
+  if (xirsysIdent && xirsysSecret && xirsysChannel) {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 3500);
+      const authHeader = Buffer.from(`${xirsysIdent}:${xirsysSecret}`).toString('base64');
+      const res = await fetch(
+        `https://global.xirsys.net/_turn/${encodeURIComponent(xirsysChannel)}`,
+        {
+          method: 'PUT',
+          headers: {
+            Authorization: `Basic ${authHeader}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ format: 'urls' }),
+          signal: controller.signal,
+        }
+      );
+      clearTimeout(timer);
+      if (res.ok) {
+        const data = (await res.json().catch(() => null)) as any;
+        const rawIce = data?.v?.iceServers;
+        const xirsysServers = Array.isArray(rawIce)
+          ? (rawIce as IceServerEntry[])
+          : rawIce && typeof rawIce === 'object'
+            ? [rawIce as IceServerEntry]
+            : [];
+        if (xirsysServers.length > 0) {
+          return {
+            iceServers: [...DEFAULT_STUN_SERVERS, ...xirsysServers],
+            turnConfigured: true,
+            ttlSeconds,
+            mode: 'xirsys_turn',
+            forceRelay,
+          };
+        }
+      }
+    } catch (err) {
+      logServerError('xirsys_turn_fetch_failed', err, { uid });
     }
   }
 

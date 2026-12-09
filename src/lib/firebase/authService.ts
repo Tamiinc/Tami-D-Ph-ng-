@@ -72,6 +72,8 @@ const ALLOWED_USER_DOC_KEYS = new Set([
   'followingCount',
   'showLastSeen',
   'presencePrivacy',
+  'phone',
+  'showPhoneTo',
   'allowEmailSearch',
   'searchName',
   'searchUsername',
@@ -387,6 +389,11 @@ export async function syncPublicProfileDoc(profile: UserProfile): Promise<void> 
     showLastSeen: profile.showLastSeen ?? true,
     presencePrivacy:
       profile.presencePrivacy || (profile.showLastSeen === false ? 'nobody' : 'everyone'),
+    showPhoneTo: profile.showPhoneTo || 'nobody',
+    publicPhone:
+      profile.showPhoneTo && profile.showPhoneTo !== 'nobody' && profile.phone
+        ? profile.phone.trim().slice(0, 30)
+        : null,
     allowEmailSearch,
     searchableEmail,
     searchName,
@@ -566,6 +573,14 @@ function mapDocToProfile(uid: string, data: any, includePrivateEmail: boolean): 
         : data.showLastSeen === false
           ? 'nobody'
           : 'everyone',
+    phone: typeof data.phone === 'string' ? data.phone : undefined,
+    publicPhone: typeof data.publicPhone === 'string' ? data.publicPhone : undefined,
+    showPhoneTo:
+      data.showPhoneTo === 'everyone' ||
+      data.showPhoneTo === 'followers' ||
+      data.showPhoneTo === 'nobody'
+        ? data.showPhoneTo
+        : 'nobody',
     allowEmailSearch,
     publicKeyJwk: data.publicKeyJwk || undefined,
     account_id: typeof data.account_id === 'string' ? data.account_id : uid,
@@ -1224,6 +1239,8 @@ export type MutableProfilePatch = Partial<
     | 'businessAdminUids'
     | 'showLastSeen'
     | 'presencePrivacy'
+    | 'phone'
+    | 'showPhoneTo'
     | 'allowEmailSearch'
     | 'avatarUrl'
     | 'coverUrl'
@@ -1323,6 +1340,12 @@ export async function updateUserProfile(uid: string, patch: MutableProfilePatch)
     }
     if (patch.allowEmailSearch !== undefined) {
       cleanPatch.allowEmailSearch = Boolean(patch.allowEmailSearch);
+    }
+    if (patch.phone !== undefined) {
+      cleanPatch.phone = patch.phone ? patch.phone.trim().slice(0, 30) : null;
+    }
+    if (patch.showPhoneTo !== undefined) {
+      cleanPatch.showPhoneTo = patch.showPhoneTo;
     }
     if (patch.avatarUrl !== undefined) {
       cleanPatch.avatarUrl = patch.avatarUrl || null;
