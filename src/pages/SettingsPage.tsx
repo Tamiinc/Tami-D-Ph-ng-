@@ -20,7 +20,6 @@ import {
   Square,
   Sun,
   Sunset,
-  Upload,
   User,
   UserPlus,
   Volume2,
@@ -86,12 +85,9 @@ export function SettingsPage() {
   const [draftRingtoneSettings, setDraftRingtoneSettings] = useState<CallRingtoneSettings>(() =>
     callAudioManager.getSettings()
   );
-  const [pendingCustomFile, setPendingCustomFile] = useState<File | null>(null);
-  const [pendingCustomPreviewUrl, setPendingCustomPreviewUrl] = useState<string | null>(null);
   const [previewingSound, setPreviewingSound] = useState<string | null>(null);
   const [webPushStatus, setWebPushStatus] = useState<WebPushCapabilityStatus | null>(null);
   const [isPushBusy, setIsPushBusy] = useState(false);
-  const customRingtoneInputRef = useRef<HTMLInputElement | null>(null);
   const [blockedProfilesMap, setBlockedProfilesMap] = useState<Record<string, UserProfile>>({});
   const [policyModalTab, setPolicyModalTab] = useState<PolicyDocumentId | null>(null);
 
@@ -101,16 +97,6 @@ export function SettingsPage() {
       callAudioManager.stopAll();
     };
   }, [notificationPermission]);
-
-  useEffect(() => {
-    return () => {
-      if (pendingCustomPreviewUrl) {
-        try {
-          URL.revokeObjectURL(pendingCustomPreviewUrl);
-        } catch {}
-      }
-    };
-  }, [pendingCustomPreviewUrl]);
 
   useEffect(() => {
     if (blockedUserIds.length === 0) return;
@@ -215,74 +201,24 @@ export function SettingsPage() {
     );
   };
 
-  const handleCustomRingtonePick = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    if (!file.type.startsWith('audio/')) {
-      pushToast('Vui lòng chọn tệp âm thanh hợp lệ (MP3, WAV, M4A, OGG...).', 'warning');
-      return;
-    }
-    if (file.size > 12 * 1024 * 1024) {
-      pushToast('Tệp nhạc chuông tối đa 12MB để đảm bảo tải nhanh khi có cuộc gọi.', 'warning');
-      return;
-    }
-    if (pendingCustomPreviewUrl) {
-      try {
-        URL.revokeObjectURL(pendingCustomPreviewUrl);
-      } catch {}
-    }
-    const objUrl = URL.createObjectURL(file);
-    setPendingCustomFile(file);
-    setPendingCustomPreviewUrl(objUrl);
-    setDraftRingtoneSettings((prev) => ({
-      ...prev,
-      selectedRingtoneId: 'custom',
-      customRingtoneName: file.name,
-    }));
-    pushToast(`Đã tải "${file.name}". Nhấn "Nghe thử" hoặc "Lưu cài đặt nhạc chuông".`, 'info');
-  };
-
   const handleSaveRingtoneSettings = async () => {
-    let nextSettings = { ...draftRingtoneSettings };
-    if (pendingCustomFile) {
-      const saved = await callAudioManager.saveCustomRingtoneFile(pendingCustomFile);
-      nextSettings = {
-        ...nextSettings,
-        selectedRingtoneId: 'custom',
-        customRingtoneName: saved.name,
-      };
-      setPendingCustomFile(null);
-      if (pendingCustomPreviewUrl) {
-        try {
-          URL.revokeObjectURL(pendingCustomPreviewUrl);
-        } catch {}
-        setPendingCustomPreviewUrl(null);
-      }
-    }
-    const committed = callAudioManager.saveSettings(nextSettings);
+    const committed = callAudioManager.saveSettings(draftRingtoneSettings);
     setSavedRingtoneSettings(committed);
     setDraftRingtoneSettings(committed);
-    pushToast('Đã lưu cài đặt nhạc chuông và rung cuộc gọi.', 'success');
+    pushToast('Đã lưu cài đặt âm thanh và rung cuộc gọi.', 'success');
   };
 
   const handleResetRingtoneDefaults = async () => {
     callAudioManager.stopAll();
     setPreviewingSound(null);
-    setPendingCustomFile(null);
-    if (pendingCustomPreviewUrl) {
-      try {
-        URL.revokeObjectURL(pendingCustomPreviewUrl);
-      } catch {}
-      setPendingCustomPreviewUrl(null);
-    }
     const defaults = await callAudioManager.resetDefaultSettings();
     setSavedRingtoneSettings(defaults);
     setDraftRingtoneSettings({ ...DEFAULT_CALL_RINGTONE_SETTINGS });
-    pushToast('Đã khôi phục cài đặt nhạc chuông mặc định.', 'info');
+    pushToast('Đã khôi phục cài đặt âm thanh mặc định.', 'info');
   };
 
-  const handlePreviewPreset = (presetId: CallRingtonePresetId) => {
-    const key = `preset:${presetId}`;
+  const handlePreviewPreset = (which: 'rooftop' | 'waiting') => {
+    const key = `preset:${which}`;
     if (previewingSound === key) {
       callAudioManager.stopAll();
       setPreviewingSound(null);
@@ -290,9 +226,8 @@ export function SettingsPage() {
     }
     setPreviewingSound(key);
     void callAudioManager.previewRingtoneConfig({
-      presetId,
+      presetId: which === 'waiting' ? 'chime' : 'rooftop',
       volume: draftRingtoneSettings.volume,
-      customPreviewUrl: presetId === 'custom' ? pendingCustomPreviewUrl : undefined,
       onEnded: () => setPreviewingSound(null),
     });
   };
@@ -335,8 +270,6 @@ export function SettingsPage() {
   };
 
   const hasUnsavedRingtoneChanges =
-    Boolean(pendingCustomFile) ||
-    draftRingtoneSettings.selectedRingtoneId !== savedRingtoneSettings.selectedRingtoneId ||
     Math.abs(draftRingtoneSettings.volume - savedRingtoneSettings.volume) > 0.001 ||
     draftRingtoneSettings.vibrationEnabled !== savedRingtoneSettings.vibrationEnabled ||
     draftRingtoneSettings.incomingSoundEnabled !== savedRingtoneSettings.incomingSoundEnabled;
@@ -781,132 +714,79 @@ export function SettingsPage() {
               <span>5. {dict.settings.audioSectionTitle}</span>
             </h2>
             <p className="text-sm text-[var(--tami-text-secondary)] mt-0.5">
-              Chọn nhạc chuông cuộc gọi đến, tải lên tệp âm thanh riêng, nghe thử và tùy chỉnh âm lượng · rung.
+              Nhạc chuông cuộc gọi đến (Rock Top Lemonade) và nhạc chuông chờ cuộc gọi (Clear Morning Time) cố định theo chuẩn hệ thống.
             </p>
           </div>
           <Volume2 className="w-5 h-5 text-[var(--tami-accent-text)] shrink-0" />
         </div>
 
-        {/* Preset & Custom Ringtone Selector */}
+        {/* Fixed Ringtone Details */}
         <div className="space-y-2.5">
           <p className="text-xs font-bold uppercase tracking-wider text-[var(--tami-text-muted)]">
-            Nhạc chuông cuộc gọi đến
+            Nhạc chuông hệ thống
           </p>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            {(
-              [
-                {
-                  id: 'rooftop' as CallRingtonePresetId,
-                  title: 'Rooftop Lemonade (Mặc định)',
-                  desc: 'Giai điệu êm ái hiện đại cho cuộc gọi đến',
-                },
-                {
-                  id: 'classic' as CallRingtonePresetId,
-                  title: 'Phone Ringing (Cổ điển)',
-                  desc: 'Tiếng chuông điện thoại truyền thống rõ nét',
-                },
-                {
-                  id: 'chime' as CallRingtonePresetId,
-                  title: 'Clear Morning Chime',
-                  desc: 'Âm chuông sáng thanh thoát',
-                },
-                {
-                  id: 'amber' as CallRingtonePresetId,
-                  title: 'Amber Morning Air',
-                  desc: 'Nhịp điệu nhẹ nhàng, dễ nhận biết',
-                },
-              ] as const
-            ).map((preset) => {
-              const selected = draftRingtoneSettings.selectedRingtoneId === preset.id;
-              const isPlaying = previewingSound === `preset:${preset.id}`;
-              return (
-                <div
-                  key={preset.id}
-                  className={`p-3 rounded-2xl flex items-center justify-between gap-2.5 transition-all ${
-                    selected
-                      ? 'bg-[var(--tami-canvas-elevated)] border-2 border-[#FF6500] shadow-sm'
-                      : 'tami-glass-subtle border border-[var(--tami-glass-border)]'
-                  }`}
-                >
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setDraftRingtoneSettings((prev) => ({ ...prev, selectedRingtoneId: preset.id }))
-                    }
-                    className="flex-1 min-w-0 text-left min-h-[44px]"
-                  >
-                    <p className="text-xs font-bold text-[var(--tami-text-primary)] truncate">
-                      {preset.title}
-                    </p>
-                    <p className="text-[11px] text-[var(--tami-text-muted)] truncate mt-0.5">
-                      {preset.desc}
-                    </p>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handlePreviewPreset(preset.id)}
-                    aria-label={isPlaying ? `Dừng nghe thử ${preset.title}` : `Nghe thử ${preset.title}`}
-                    className="min-h-[38px] px-3 rounded-full tami-glass-subtle text-xs font-bold inline-flex items-center gap-1.5 shrink-0 hover:bg-[var(--tami-glass)]"
-                  >
-                    {isPlaying ? (
-                      <Square className="w-3.5 h-3.5 text-red-500" />
-                    ) : (
-                      <Play className="w-3.5 h-3.5" />
-                    )}
-                    <span>{isPlaying ? 'Dừng' : 'Nghe thử'}</span>
-                  </button>
+            {/* Incoming Ringtone: Rock Top Lemonade */}
+            <div className="p-3.5 rounded-2xl bg-[var(--tami-canvas-elevated)] border-2 border-[#FF6500] shadow-sm flex items-center justify-between gap-2.5">
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                  <p className="text-xs font-bold text-[var(--tami-text-primary)] truncate">
+                    Rock Top Lemonade
+                  </p>
                 </div>
-              );
-            })}
-          </div>
-
-          {/* Upload custom ringtone */}
-          <div
-            className={`p-3 rounded-2xl flex flex-wrap items-center justify-between gap-3 ${
-              draftRingtoneSettings.selectedRingtoneId === 'custom'
-                ? 'bg-[var(--tami-canvas-elevated)] border-2 border-[#FF6500]'
-                : 'tami-glass-subtle border border-[var(--tami-glass-border)]'
-            }`}
-          >
-            <div className="min-w-0 flex-1">
-              <p className="text-xs font-bold text-[var(--tami-text-primary)]">
-                Nhạc chuông tự tải lên từ thiết bị
-              </p>
-              <p className="text-[11px] text-[var(--tami-text-muted)] truncate mt-0.5">
-                {draftRingtoneSettings.customRingtoneName
-                  ? `Đã chọn: ${draftRingtoneSettings.customRingtoneName}`
-                  : 'Hỗ trợ MP3, WAV, M4A, OGG (lưu cục bộ trên thiết bị)'}
-              </p>
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              <input
-                ref={customRingtoneInputRef}
-                type="file"
-                accept="audio/*"
-                onChange={handleCustomRingtonePick}
-                className="hidden"
-              />
-              {draftRingtoneSettings.customRingtoneName && (
-                <button
-                  type="button"
-                  onClick={() => handlePreviewPreset('custom')}
-                  className="min-h-[38px] px-3 rounded-full tami-glass-subtle text-xs font-bold inline-flex items-center gap-1.5"
-                >
-                  {previewingSound === 'preset:custom' ? (
-                    <Square className="w-3.5 h-3.5 text-red-500" />
-                  ) : (
-                    <Play className="w-3.5 h-3.5" />
-                  )}
-                  <span>{previewingSound === 'preset:custom' ? 'Dừng' : 'Nghe thử'}</span>
-                </button>
-              )}
+                <p className="text-[11px] text-[var(--tami-text-secondary)] mt-0.5 truncate">
+                  Nhạc chuông cuộc gọi đến
+                </p>
+              </div>
               <button
                 type="button"
-                onClick={() => customRingtoneInputRef.current?.click()}
-                className="min-h-[38px] px-3.5 rounded-full tami-glass-subtle hover:bg-[var(--tami-glass)] text-xs font-bold text-[var(--tami-text-primary)] inline-flex items-center gap-1.5"
+                onClick={() => handlePreviewPreset('rooftop')}
+                aria-label={
+                  previewingSound === 'preset:rooftop'
+                    ? 'Dừng nghe thử Rock Top Lemonade'
+                    : 'Nghe thử Rock Top Lemonade'
+                }
+                className="min-h-[38px] px-3.5 rounded-full tami-glass-subtle text-xs font-bold inline-flex items-center gap-1.5 shrink-0 hover:bg-[var(--tami-glass)]"
               >
-                <Upload className="w-3.5 h-3.5 text-[var(--tami-accent-text)]" />
-                <span>Tải tệp âm thanh</span>
+                {previewingSound === 'preset:rooftop' ? (
+                  <Square className="w-3.5 h-3.5 text-red-500" />
+                ) : (
+                  <Play className="w-3.5 h-3.5 text-[var(--tami-accent-text)]" />
+                )}
+                <span>{previewingSound === 'preset:rooftop' ? 'Dừng' : 'Nghe thử'}</span>
+              </button>
+            </div>
+
+            {/* Waiting Ringtone: Clear Morning Time */}
+            <div className="p-3.5 rounded-2xl bg-[var(--tami-canvas-elevated)] border-2 border-emerald-500/70 shadow-sm flex items-center justify-between gap-2.5">
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                  <p className="text-xs font-bold text-[var(--tami-text-primary)] truncate">
+                    Clear Morning Time
+                  </p>
+                </div>
+                <p className="text-[11px] text-[var(--tami-text-secondary)] mt-0.5 truncate">
+                  Nhạc chuông chờ cuộc gọi (chờ gọi đi)
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => handlePreviewPreset('waiting')}
+                aria-label={
+                  previewingSound === 'preset:waiting'
+                    ? 'Dừng nghe thử Clear Morning Time'
+                    : 'Nghe thử Clear Morning Time'
+                }
+                className="min-h-[38px] px-3.5 rounded-full tami-glass-subtle text-xs font-bold inline-flex items-center gap-1.5 shrink-0 hover:bg-[var(--tami-glass)]"
+              >
+                {previewingSound === 'preset:waiting' ? (
+                  <Square className="w-3.5 h-3.5 text-red-500" />
+                ) : (
+                  <Play className="w-3.5 h-3.5 text-emerald-400" />
+                )}
+                <span>{previewingSound === 'preset:waiting' ? 'Dừng' : 'Nghe thử'}</span>
               </button>
             </div>
           </div>

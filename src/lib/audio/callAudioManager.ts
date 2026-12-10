@@ -8,12 +8,12 @@ import type { CallRingtonePresetId, CallRingtoneSettings } from '@/src/types/tam
 
 export const CALL_AUDIO_FILES = {
   incomingMelodic: '/assets/aistudio/rooftop_lemonade_a18152f4.mp3',
-  callerWaiting: '/assets/aistudio/amber_morning_air_33a4efac.mp3',
-  incomingPhoneRing: '/assets/aistudio/dragon-studio-phone-ringing-382734_5284fb88.mp3',
   unavailableWaiting: '/assets/aistudio/clear_morning_chime__2__86717299.mp3',
+  rooftopLemonade: '/assets/aistudio/rooftop_lemonade_a18152f4.mp3',
+  clearMorningTime: '/assets/aistudio/clear_morning_chime__2__86717299.mp3',
 } as const;
 
-export type IncomingRingtonePreference = 'rooftop' | 'classic';
+export type IncomingRingtonePreference = 'rooftop';
 export type ActiveCallAudioMode =
   | 'none'
   | 'caller_waiting'
@@ -57,18 +57,8 @@ const CUSTOM_AUDIO_DB = 'tami_call_audio_db';
 const CUSTOM_AUDIO_STORE = 'ringtones';
 const CUSTOM_AUDIO_KEY = 'incoming_custom_ringtone';
 
-function presetIdToFileUrl(presetId: CallRingtonePresetId): string {
-  switch (presetId) {
-    case 'classic':
-      return CALL_AUDIO_FILES.incomingPhoneRing;
-    case 'chime':
-      return CALL_AUDIO_FILES.unavailableWaiting;
-    case 'amber':
-      return CALL_AUDIO_FILES.callerWaiting;
-    case 'rooftop':
-    default:
-      return CALL_AUDIO_FILES.incomingMelodic;
-  }
+function presetIdToFileUrl(_presetId?: CallRingtonePresetId | string): string {
+  return CALL_AUDIO_FILES.incomingMelodic;
 }
 
 function openAudioIdb(): Promise<IDBDatabase> {
@@ -203,20 +193,13 @@ class CallAudioManager {
       const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw) as Partial<CallRingtoneSettings>;
-        const validIds: CallRingtonePresetId[] = ['rooftop', 'classic', 'chime', 'amber', 'custom'];
-        const selectedRingtoneId = validIds.includes(parsed.selectedRingtoneId as CallRingtonePresetId)
-          ? (parsed.selectedRingtoneId as CallRingtonePresetId)
-          : DEFAULT_CALL_RINGTONE_SETTINGS.selectedRingtoneId;
         const volume =
           typeof parsed.volume === 'number' && Number.isFinite(parsed.volume)
             ? Math.min(1, Math.max(0, parsed.volume))
             : DEFAULT_CALL_RINGTONE_SETTINGS.volume;
         return {
-          selectedRingtoneId,
-          customRingtoneName:
-            typeof parsed.customRingtoneName === 'string' && parsed.customRingtoneName.trim()
-              ? parsed.customRingtoneName.trim()
-              : null,
+          selectedRingtoneId: 'rooftop',
+          customRingtoneName: null,
           volume,
           vibrationEnabled:
             typeof parsed.vibrationEnabled === 'boolean'
@@ -228,10 +211,6 @@ class CallAudioManager {
               : DEFAULT_CALL_RINGTONE_SETTINGS.incomingSoundEnabled,
         };
       }
-      const legacy = localStorage.getItem(PREF_RINGTONE_KEY);
-      if (legacy === 'classic') {
-        return { ...DEFAULT_CALL_RINGTONE_SETTINGS, selectedRingtoneId: 'classic' };
-      }
     } catch {
       // Ignore storage error
     }
@@ -240,18 +219,15 @@ class CallAudioManager {
 
   saveSettings(settings: CallRingtoneSettings): CallRingtoneSettings {
     const normalized: CallRingtoneSettings = {
-      selectedRingtoneId: settings.selectedRingtoneId || 'rooftop',
-      customRingtoneName: settings.customRingtoneName || null,
+      selectedRingtoneId: 'rooftop',
+      customRingtoneName: null,
       volume: Math.min(1, Math.max(0, Number.isFinite(settings.volume) ? settings.volume : 0.9)),
       vibrationEnabled: Boolean(settings.vibrationEnabled),
       incomingSoundEnabled: Boolean(settings.incomingSoundEnabled),
     };
     try {
       localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(normalized));
-      localStorage.setItem(
-        PREF_RINGTONE_KEY,
-        normalized.selectedRingtoneId === 'classic' ? 'classic' : 'rooftop'
-      );
+      localStorage.setItem(PREF_RINGTONE_KEY, 'rooftop');
     } catch {
       // Ignore storage error
     }
@@ -299,15 +275,14 @@ class CallAudioManager {
   }
 
   getIncomingPreference(): IncomingRingtonePreference {
-    const s = this.getSettings();
-    return s.selectedRingtoneId === 'classic' ? 'classic' : 'rooftop';
+    return 'rooftop';
   }
 
-  setIncomingPreference(pref: IncomingRingtonePreference) {
+  setIncomingPreference(_pref?: IncomingRingtonePreference) {
     const cur = this.getSettings();
     this.saveSettings({
       ...cur,
-      selectedRingtoneId: pref,
+      selectedRingtoneId: 'rooftop',
     });
   }
 
@@ -571,11 +546,7 @@ class CallAudioManager {
    */
   async playIncomingRing(): Promise<void> {
     const settings = this.getSettings();
-    let src = presetIdToFileUrl(settings.selectedRingtoneId);
-    if (settings.selectedRingtoneId === 'custom') {
-      const custom = await this.loadCustomRingtoneInfo();
-      src = custom?.objectUrl || CALL_AUDIO_FILES.incomingMelodic;
-    }
+    const src = CALL_AUDIO_FILES.incomingMelodic;
 
     if (settings.incomingSoundEnabled && settings.volume > 0.01) {
       await this.playFile(src, 'incoming_ring', true, settings.volume);
@@ -636,16 +607,15 @@ class CallAudioManager {
   }
 
   async previewRingtoneConfig(params: {
-    presetId: CallRingtonePresetId;
-    volume: number;
+    presetId?: CallRingtonePresetId | string;
+    volume?: number;
     customPreviewUrl?: string | null;
     onEnded?: () => void;
   }): Promise<void> {
-    let src = params.customPreviewUrl || presetIdToFileUrl(params.presetId);
-    if (params.presetId === 'custom' && !params.customPreviewUrl) {
-      const custom = await this.loadCustomRingtoneInfo();
-      src = custom?.objectUrl || CALL_AUDIO_FILES.incomingMelodic;
-    }
+    const src =
+      params.presetId === 'waiting' || params.presetId === 'chime'
+        ? CALL_AUDIO_FILES.unavailableWaiting
+        : CALL_AUDIO_FILES.incomingMelodic;
     await this.playFile(src, 'preview', false, params.volume, params.onEnded);
   }
 
