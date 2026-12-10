@@ -9,9 +9,9 @@ import {
   PenSquare,
   Save,
   Trash2,
-  X,
 } from 'lucide-react';
 import { Modal } from '@/src/components/ui/Modal';
+import { LiquidGlassCloseButton } from '@/src/components/ui/LiquidGlassCloseButton';
 import { GradientButton } from '@/src/components/ui/GradientButton';
 import { Avatar } from '@/src/components/ui/Avatar';
 import { TamiGradientSpinner } from '@/src/components/ui/TamiGradientSpinner';
@@ -615,16 +615,16 @@ export function ProfileComposerModal({
                             className="w-full h-full object-cover"
                           />
                         )}
-                        <button
-                          type="button"
+                        <LiquidGlassCloseButton
+                          size="xs"
+                          tone="dark"
+                          accent="danger"
                           onClick={() =>
                             setMedia((prev) => prev.filter((m) => m.id !== item.id))
                           }
-                          aria-label="Gỡ phương tiện"
-                          className="absolute top-1.5 right-1.5 w-7 h-7 rounded-full bg-black/70 text-white flex items-center justify-center hover:bg-black"
-                        >
-                          <X className="w-3.5 h-3.5" />
-                        </button>
+                          ariaLabel="Gỡ phương tiện"
+                          className="!absolute top-1.5 right-1.5"
+                        />
                       </div>
                     ))}
                 </div>

@@ -22,13 +22,15 @@ export function TrueLiquidGlass({
   return (
     <div
       className={`relative overflow-hidden rounded-[24px] border ${intensityStyles[intensity]} ${
-        hoverGlow ? 'transition-all duration-300 hover:border-white/40 dark:hover:border-white/25' : ''
+        hoverGlow ? 'transition-all duration-300 hover:border-white/45 dark:hover:border-white/25' : ''
       } ${className}`}
     >
-      {/* Specular highlight at top edge simulating iPhone glass curvature */}
-      <div className="absolute inset-x-0 top-0 h-[1px] bg-gradient-to-r from-transparent via-white/60 dark:via-white/30 to-transparent pointer-events-none" />
+      {/* Top optical specular rim simulating iOS 26 beveled glass */}
+      <div className="absolute inset-x-3 top-0 h-[1.5px] bg-gradient-to-r from-transparent via-white/75 dark:via-white/35 to-transparent pointer-events-none" />
+      {/* Bottom caustic specular rim */}
+      <div className="absolute inset-x-4 bottom-0 h-[1px] bg-gradient-to-r from-transparent via-white/40 dark:via-white/15 to-transparent pointer-events-none" />
       {/* Subtle inner refraction depth shadow */}
-      <div className="absolute inset-0 bg-gradient-to-b from-white/10 dark:from-white/5 via-transparent to-black/10 dark:to-black/30 pointer-events-none" />
+      <div className="absolute inset-0 bg-gradient-to-b from-white/14 dark:from-white/5 via-transparent to-black/8 dark:to-black/30 pointer-events-none" />
       {/* Content layer */}
       <div className="relative z-10">{children}</div>
     </div>

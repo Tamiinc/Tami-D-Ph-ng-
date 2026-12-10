@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, FileText, Mail, Search, ShieldCheck, X } from 'lucide-react';
+import { Check, FileText, Mail, Search, ShieldCheck } from 'lucide-react';
+import { LiquidGlassSegmentedDock } from '@/src/components/ui/LiquidGlassSegmentedDock';
+import { LiquidGlassCloseButton } from '@/src/components/ui/LiquidGlassCloseButton';
 import {
   POLICY_DOCUMENTS,
   type PolicyDocumentId,
@@ -115,44 +117,36 @@ export function PolicyModal({
                 {doc.versionBadge} · Ban hành & hiệu lực: 05/12/2026
               </p>
             </div>
-            <button
-              type="button"
+            <LiquidGlassCloseButton
+              size="sm"
               onClick={onClose}
-              aria-label="Đóng tài liệu chính sách"
-              className="w-9 h-9 rounded-full tami-glass-subtle flex items-center justify-center text-[var(--tami-text-muted)] hover:text-[var(--tami-text-primary)] shrink-0 transition-colors"
-            >
-              <X className="w-4 h-4" />
-            </button>
+              ariaLabel="Đóng tài liệu chính sách"
+            />
           </div>
 
           {/* Document Switcher + Quick Filter */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-            <div className="inline-flex items-center gap-1.5 p-1 rounded-2xl tami-glass-subtle self-start">
-              <button
-                type="button"
-                onClick={() => handleTabChange('terms')}
-                className={`min-h-[34px] px-3.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all ${
-                  activeTab === 'terms'
-                    ? 'tami-gradient text-[#111318] shadow-sm'
-                    : 'text-[var(--tami-text-secondary)] hover:text-[var(--tami-text-primary)]'
-                }`}
-              >
-                <FileText className="w-3.5 h-3.5 shrink-0" />
-                <span>Điều khoản dịch vụ</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => handleTabChange('privacy')}
-                className={`min-h-[34px] px-3.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all ${
-                  activeTab === 'privacy'
-                    ? 'tami-gradient text-[#111318] shadow-sm'
-                    : 'text-[var(--tami-text-secondary)] hover:text-[var(--tami-text-primary)]'
-                }`}
-              >
-                <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-                <span>Chính sách quyền riêng tư</span>
-              </button>
-            </div>
+            <LiquidGlassSegmentedDock<PolicyDocumentId>
+              ariaLabel="Chọn tài liệu chính sách"
+              size="sm"
+              fullWidth={false}
+              equalWidth={false}
+              className="self-start"
+              value={activeTab}
+              onChange={handleTabChange}
+              options={[
+                {
+                  id: 'terms',
+                  label: 'Điều khoản dịch vụ',
+                  icon: <FileText className="w-3.5 h-3.5" />,
+                },
+                {
+                  id: 'privacy',
+                  label: 'Chính sách quyền riêng tư',
+                  icon: <ShieldCheck className="w-3.5 h-3.5" />,
+                },
+              ]}
+            />
 
             <div className="flex items-center gap-2 flex-1 sm:max-w-xs">
               <div className="relative flex-1">

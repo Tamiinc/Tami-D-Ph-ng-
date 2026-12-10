@@ -19,6 +19,7 @@ import { GradientButton } from '@/src/components/ui/GradientButton';
 import { SmartImage } from '@/src/components/ui/SmartImage';
 import { EmptyState } from '@/src/components/ui/EmptyState';
 import { Modal } from '@/src/components/ui/Modal';
+import { LiquidGlassSegmentedDock } from '@/src/components/ui/LiquidGlassSegmentedDock';
 import { PostCard } from '@/src/components/feed/PostCard';
 import { useAppState } from '@/src/context/AppStateContext';
 import { useLanguage } from '@/src/context/LanguageContext';
@@ -276,33 +277,22 @@ export function CommunityPage() {
           />
         </div>
 
-        <div className="flex items-center gap-1 p-1 rounded-xl tami-glass-subtle overflow-x-auto">
-          {(
-            [
-              { id: 'all', label: dict.community.catAll },
-              { id: 'design', label: dict.community.catDesign },
-              { id: 'tech', label: dict.community.catTech },
-              { id: 'lifestyle', label: dict.community.catLifestyle },
-              { id: 'music', label: dict.community.catMusic },
-            ] as const
-          ).map((tab) => {
-            const active = category === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setCategory(tab.id)}
-                className={`min-h-[36px] px-3.5 rounded-lg text-xs font-bold whitespace-nowrap transition-all ${
-                  active
-                    ? 'bg-[var(--tami-canvas-elevated)] text-[var(--tami-text-primary)] border border-[var(--tami-glass-specular)] shadow-sm'
-                    : 'text-[var(--tami-text-secondary)] hover:text-[var(--tami-text-primary)]'
-                }`}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
-        </div>
+        <LiquidGlassSegmentedDock<CategoryFilter>
+          ariaLabel="Lọc danh mục cộng đồng"
+          size="sm"
+          fullWidth={false}
+          equalWidth={false}
+          className="max-w-full overflow-x-auto no-scrollbar"
+          value={category}
+          onChange={setCategory}
+          options={[
+            { id: 'all', label: dict.community.catAll },
+            { id: 'design', label: dict.community.catDesign },
+            { id: 'tech', label: dict.community.catTech },
+            { id: 'lifestyle', label: dict.community.catLifestyle },
+            { id: 'music', label: dict.community.catMusic },
+          ]}
+        />
       </div>
 
       {/* Communities Grid */}
@@ -559,40 +549,33 @@ export function CommunityPage() {
               )}
             </div>
 
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-              {[
-                { id: 'announcements' as const, label: 'Thông báo', icon: Megaphone },
-                { id: 'subgroups' as const, label: `Nhóm con (${linkedSubgroups.length})`, icon: MessageSquare },
+            <LiquidGlassSegmentedDock<'announcements' | 'subgroups' | 'members' | 'logs'>
+              ariaLabel="Chi tiết cộng đồng"
+              size="sm"
+              fullWidth={false}
+              equalWidth={false}
+              className="max-w-full overflow-x-auto no-scrollbar"
+              value={detailTab}
+              onChange={setDetailTab}
+              options={[
+                { id: 'announcements', label: 'Thông báo', icon: <Megaphone className="w-3.5 h-3.5" /> },
+                {
+                  id: 'subgroups',
+                  label: `Nhóm con (${linkedSubgroups.length})`,
+                  icon: <MessageSquare className="w-3.5 h-3.5" />,
+                },
                 ...(isManager
                   ? [
                       {
                         id: 'members' as const,
                         label: `Thành viên (${selectedCommunity.memberIds?.length || 0})`,
-                        icon: Users,
+                        icon: <Users className="w-3.5 h-3.5" />,
                       },
-                      { id: 'logs' as const, label: 'Nhật ký', icon: ScrollText },
+                      { id: 'logs' as const, label: 'Nhật ký', icon: <ScrollText className="w-3.5 h-3.5" /> },
                     ]
                   : []),
-              ].map((t) => {
-                const IconComp = t.icon;
-                const active = detailTab === t.id;
-                return (
-                  <button
-                    key={t.id}
-                    type="button"
-                    onClick={() => setDetailTab(t.id)}
-                    className={`min-h-[36px] px-3 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap transition-all ${
-                      active
-                        ? 'tami-gradient text-[#111318] shadow-sm'
-                        : 'tami-glass-subtle text-[var(--tami-text-secondary)] hover:text-[var(--tami-text-primary)]'
-                    }`}
-                  >
-                    <IconComp className="w-3.5 h-3.5" />
-                    <span>{t.label}</span>
-                  </button>
-                );
-              })}
-            </div>
+              ]}
+            />
 
             {detailTab === 'announcements' && (
               <div className="space-y-3">

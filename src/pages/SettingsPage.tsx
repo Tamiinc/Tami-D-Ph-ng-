@@ -29,6 +29,7 @@ import { motion } from 'motion/react';
 import { GlassCard } from '@/src/components/ui/GlassCard';
 import { Avatar } from '@/src/components/ui/Avatar';
 import { IOSToggleSwitch } from '@/src/components/ui/IOSToggleSwitch';
+import { LiquidGlassSegmentedDock } from '@/src/components/ui/LiquidGlassSegmentedDock';
 import { PWAInstallButton } from '@/src/components/ui/PWAInstallButton';
 import { SolidPhoneSvgIcon } from '@/src/components/ui/TamiIcons';
 import { AccountVerificationSection } from '@/src/components/settings/AccountVerificationSection';
@@ -531,54 +532,49 @@ export function SettingsPage() {
             />
           </div>
 
-          {/* 3-Tier Presence Privacy */}
+          {/* 3-Tier Presence Privacy (Bật / Người theo dõi / Tắt) */}
           <div className="py-3 space-y-2.5">
             <div>
               <p className="text-sm font-semibold text-[var(--tami-text-primary)] flex items-center gap-1.5">
                 <Eye className="w-4 h-4 text-[var(--tami-accent-text)]" />
-                <span>Ai có thể xem trạng thái hoạt động & truy cập gần nhất</span>
+                <span>Trạng thái hoạt động & truy cập gần nhất</span>
               </p>
               <p className="text-xs text-[var(--tami-text-muted)] leading-relaxed mt-0.5">
-                Kiểm soát quyền xem chấm trạng thái trực tuyến, bận và thời điểm hoạt động gần nhất của bạn.
+                {(() => {
+                  const tier: PresencePrivacy =
+                    currentUser.presencePrivacy ||
+                    (currentUser.showLastSeen === false ? 'nobody' : 'everyone');
+                  if (tier === 'everyone') return 'Bật: Mọi người đều có thể xem trạng thái hoạt động của bạn.';
+                  if (tier === 'followers') return 'Người theo dõi: Chỉ người kết nối / theo dõi bạn mới xem được.';
+                  return 'Tắt: Ẩn hoàn toàn trạng thái trực tuyến và truy cập gần nhất.';
+                })()}
               </p>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              {(
-                [
-                  { id: 'everyone' as PresencePrivacy, label: 'Mọi người', desc: 'Tất cả người dùng' },
-                  { id: 'followers' as PresencePrivacy, label: 'Người theo dõi', desc: 'Chỉ người bạn kết nối' },
-                  { id: 'nobody' as PresencePrivacy, label: 'Không ai', desc: 'Ẩn hoàn toàn' },
-                ] as const
-              ).map((tier) => {
-                const currentTier: PresencePrivacy =
-                  currentUser.presencePrivacy ||
-                  (currentUser.showLastSeen === false ? 'nobody' : 'everyone');
-                const active = currentTier === tier.id;
-                return (
-                  <button
-                    key={tier.id}
-                    type="button"
-                    onClick={() => {
-                      void updateProfile({
-                        presencePrivacy: tier.id,
-                        showLastSeen: tier.id !== 'nobody',
-                      });
-                      pushToast(`Đã cập nhật quyền xem trạng thái: ${tier.label}.`, 'success');
-                    }}
-                    className={`min-h-[48px] px-3 py-2 rounded-2xl text-left transition-all ${
-                      active
-                        ? 'tami-gradient text-white shadow-sm'
-                        : 'tami-glass-subtle text-[var(--tami-text-secondary)] hover:text-[var(--tami-text-primary)]'
-                    }`}
-                  >
-                    <p className="text-xs font-bold">{tier.label}</p>
-                    <p className={`text-[10px] ${active ? 'text-white/85' : 'text-[var(--tami-text-muted)]'}`}>
-                      {tier.desc}
-                    </p>
-                  </button>
-                );
-              })}
-            </div>
+            <LiquidGlassSegmentedDock<PresencePrivacy>
+              ariaLabel="Trạng thái hoạt động"
+              size="md"
+              value={
+                currentUser.presencePrivacy ||
+                (currentUser.showLastSeen === false ? 'nobody' : 'everyone')
+              }
+              onChange={(tier) => {
+                const labelMap: Record<PresencePrivacy, string> = {
+                  everyone: 'Bật',
+                  followers: 'Người theo dõi',
+                  nobody: 'Tắt',
+                };
+                void updateProfile({
+                  presencePrivacy: tier,
+                  showLastSeen: tier !== 'nobody',
+                });
+                pushToast(`Đã cập nhật trạng thái hoạt động: ${labelMap[tier]}.`, 'success');
+              }}
+              options={[
+                { id: 'everyone', label: 'Bật' },
+                { id: 'followers', label: 'Người theo dõi' },
+                { id: 'nobody', label: 'Tắt' },
+              ]}
+            />
           </div>
 
           {/* Email Search */}
@@ -674,27 +670,18 @@ export function SettingsPage() {
             <p className="text-xs text-[var(--tami-text-muted)] mb-2.5">
               Áp dụng thời gian tự xóa mặc định cho các cuộc trò chuyện mới.
             </p>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              {[
-                { sec: 0, label: 'Tắt' },
-                { sec: 86400, label: '24 giờ' },
-                { sec: 604800, label: '7 ngày' },
-                { sec: 2592000, label: '30 ngày' },
-              ].map((opt) => (
-                <button
-                  key={opt.sec}
-                  type="button"
-                  onClick={() => selectDefaultDisappearing(opt.sec)}
-                  className={`min-h-[38px] px-3 rounded-full text-xs font-bold transition-all ${
-                    defaultDisappearingSec === opt.sec
-                      ? 'tami-gradient text-white shadow-sm'
-                      : 'tami-glass-subtle text-[var(--tami-text-secondary)] hover:text-[var(--tami-text-primary)]'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
+            <LiquidGlassSegmentedDock<string>
+              ariaLabel="Thời gian tự hủy tin nhắn mặc định"
+              size="sm"
+              value={String(defaultDisappearingSec)}
+              onChange={(val) => selectDefaultDisappearing(Number(val))}
+              options={[
+                { id: '0', label: 'Tắt' },
+                { id: '86400', label: '24 giờ' },
+                { id: '604800', label: '7 ngày' },
+                { id: '2592000', label: '30 ngày' },
+              ]}
+            />
           </div>
 
           <div className="pt-2 border-t border-[var(--tami-divider)] flex items-center justify-between gap-4">
@@ -746,72 +733,25 @@ export function SettingsPage() {
         </div>
 
         {/* 3 Theme Modes: Dark, Light, Night Mode */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          {/* Dark Mode */}
-          <button
-            type="button"
-            onClick={() => setTheme('dark')}
-            className={`min-h-[56px] p-3.5 rounded-3xl flex flex-col justify-between text-left transition-all ${
-              theme === 'dark'
-                ? 'bg-[var(--tami-canvas-elevated)] border-2 border-amber-500 shadow-md'
-                : 'tami-glass-subtle hover:bg-[var(--tami-glass)] border border-[var(--tami-glass-border)]'
-            }`}
-          >
-            <div className="flex items-center justify-between w-full">
-              <span className="flex items-center gap-2 text-sm font-bold text-[var(--tami-text-primary)]">
-                <Moon className={`w-4 h-4 ${theme === 'dark' ? 'text-amber-400' : ''}`} />
-                <span>{dict.settings.darkLabel}</span>
-              </span>
-              {theme === 'dark' && <Check className="w-4 h-4 text-amber-500 shrink-0" />}
-            </div>
-            <p className="text-[11px] text-[var(--tami-text-muted)] mt-1">
-              Nền tối hiện đại, tương phản sắc nét
-            </p>
-          </button>
-
-          {/* Light Mode */}
-          <button
-            type="button"
-            onClick={() => setTheme('light')}
-            className={`min-h-[56px] p-3.5 rounded-3xl flex flex-col justify-between text-left transition-all ${
-              theme === 'light'
-                ? 'bg-[var(--tami-canvas-elevated)] border-2 border-amber-500 shadow-md'
-                : 'tami-glass-subtle hover:bg-[var(--tami-glass)] border border-[var(--tami-glass-border)]'
-            }`}
-          >
-            <div className="flex items-center justify-between w-full">
-              <span className="flex items-center gap-2 text-sm font-bold text-[var(--tami-text-primary)]">
-                <Sun className={`w-4 h-4 ${theme === 'light' ? 'text-amber-500' : ''}`} />
-                <span>{dict.settings.lightLabel}</span>
-              </span>
-              {theme === 'light' && <Check className="w-4 h-4 text-amber-500 shrink-0" />}
-            </div>
-            <p className="text-[11px] text-[var(--tami-text-muted)] mt-1">
-              Giao diện nền sáng trang nhã
-            </p>
-          </button>
-
-          {/* Night Mode (Eye-care) */}
-          <button
-            type="button"
-            onClick={() => setTheme('night')}
-            className={`min-h-[56px] p-3.5 rounded-3xl flex flex-col justify-between text-left transition-all ${
-              theme === 'night'
-                ? 'bg-[var(--tami-canvas-elevated)] border-2 border-amber-500 shadow-md'
-                : 'tami-glass-subtle hover:bg-[var(--tami-glass)] border border-[var(--tami-glass-border)]'
-            }`}
-          >
-            <div className="flex items-center justify-between w-full">
-              <span className="flex items-center gap-2 text-sm font-bold text-[var(--tami-text-primary)]">
-                <Sunset className={`w-4 h-4 ${theme === 'night' ? 'text-amber-400' : ''}`} />
-                <span>{dict.settings.nightLabel}</span>
-              </span>
-              {theme === 'night' && <Check className="w-4 h-4 text-amber-500 shrink-0" />}
-            </div>
-            <p className="text-[11px] text-[var(--tami-text-muted)] mt-1">
-              Tông ấm dịu mắt, giảm ánh sáng xanh
-            </p>
-          </button>
+        <div className="space-y-2">
+          <LiquidGlassSegmentedDock<'dark' | 'light' | 'night'>
+            ariaLabel="Chọn giao diện hiển thị"
+            size="md"
+            value={theme}
+            onChange={(nextTheme) => setTheme(nextTheme)}
+            options={[
+              { id: 'dark', label: dict.settings.darkLabel, icon: <Moon className="w-4 h-4" /> },
+              { id: 'light', label: dict.settings.lightLabel, icon: <Sun className="w-4 h-4" /> },
+              { id: 'night', label: dict.settings.nightLabel, icon: <Sunset className="w-4 h-4" /> },
+            ]}
+          />
+          <p className="text-xs text-[var(--tami-text-muted)] px-1">
+            {theme === 'dark'
+              ? 'Nền tối hiện đại, tương phản sắc nét.'
+              : theme === 'light'
+                ? 'Giao diện nền sáng trang nhã.'
+                : 'Tông ấm dịu mắt, giảm ánh sáng xanh.'}
+          </p>
         </div>
 
         <div className="pt-2 border-t border-[var(--tami-divider)] flex items-center justify-between gap-4 min-h-[44px]">

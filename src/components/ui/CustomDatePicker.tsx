@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { ChevronLeft, ChevronRight, Calendar as CalendarIcon, Check, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Calendar as CalendarIcon, Check } from 'lucide-react';
+import { LiquidGlassCloseButton } from '@/src/components/ui/LiquidGlassCloseButton';
 import { TAMI_ICON_STROKE } from '@/src/components/ui/TamiIcons';
 
 interface CustomDatePickerProps {
@@ -90,14 +91,11 @@ export function CustomDatePicker({ value, onChange, onClose, title = 'Chọn ng�
             <CalendarIcon strokeWidth={TAMI_ICON_STROKE} className="w-5 h-5 text-[#FF6500]" />
             <h3 className="font-bold text-base">{title}</h3>
           </div>
-          <button
-            type="button"
+          <LiquidGlassCloseButton
+            size="sm"
             onClick={onClose}
-            aria-label="Đóng"
-            className="w-8 h-8 rounded-full flex items-center justify-center text-[var(--tami-text-muted)] hover:bg-[var(--tami-glass-subtle)]"
-          >
-            <X strokeWidth={TAMI_ICON_STROKE} className="w-4 h-4" />
-          </button>
+            ariaLabel="Đóng"
+          />
         </div>
 
         {/* Month & Year Header */}

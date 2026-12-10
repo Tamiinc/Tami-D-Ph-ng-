@@ -57,13 +57,14 @@ import {
   UserX,
   Users,
   Wallpaper,
-  X,
 } from 'lucide-react';
 import { motion } from 'motion/react';
 import { Avatar } from '@/src/components/ui/Avatar';
 import { EmptyState } from '@/src/components/ui/EmptyState';
 import { Modal } from '@/src/components/ui/Modal';
 import { GradientButton } from '@/src/components/ui/GradientButton';
+import { LiquidGlassSegmentedDock } from '@/src/components/ui/LiquidGlassSegmentedDock';
+import { LiquidGlassCloseButton } from '@/src/components/ui/LiquidGlassCloseButton';
 import { E2EEModal } from '@/src/components/chat/E2EEModal';
 import { ChatLockModal, type ChatLockModalMode } from '@/src/components/chat/ChatLockModal';
 import { NewConversationModal } from '@/src/components/chat/NewConversationModal';
@@ -2799,91 +2800,29 @@ export function ChatPage() {
               </div>
             </div>
 
-            {/* Balanced Transparent Liquid Glass Switcher: Hội thoại / Cuộc gọi */}
+            {/* Draggable iOS 26 Liquid Glass Switcher: Hội thoại / Cuộc gọi */}
             <div className="flex justify-center w-full">
-              <div className="relative inline-flex items-center p-1 gap-0.5 rounded-full bg-white/[0.045] backdrop-blur-md border border-white/[0.08] shadow-[0_2px_10px_rgba(0,0,0,0.28)] select-none max-w-full">
-                <button
-                  type="button"
-                  onClick={() => setSidebarTab('chats')}
-                  className={`relative z-10 py-1.5 px-3.5 sm:px-4 rounded-full flex items-center justify-center gap-1.5 text-xs font-bold transition-colors whitespace-nowrap ${
-                    sidebarTab === 'chats'
-                      ? 'text-white'
-                      : 'text-[#B8BFD0] hover:text-white'
-                  }`}
-                >
-                  {sidebarTab === 'chats' && (
-                    <motion.span
-                      layoutId="chatSidebarActivePill"
-                      transition={{ type: 'spring', stiffness: 480, damping: 36 }}
-                      style={{
-                        background:
-                          'linear-gradient(120deg, #FFF700 0%, #FFB300 28%, #FF6500 66%, #FF1600 100%)',
-                      }}
-                      className="absolute inset-0 rounded-full pointer-events-none"
-                      aria-hidden="true"
-                    />
-                  )}
-                  <MessageCircle
-                    strokeWidth={TAMI_ICON_STROKE}
-                    className={`relative z-10 w-4 h-4 shrink-0 ${
-                      sidebarTab === 'chats' ? 'drop-shadow-[0_1px_2px_rgba(95,20,0,0.45)]' : ''
-                    }`}
-                  />
-                  <span
-                    className={`relative z-10 ${
-                      sidebarTab === 'chats' ? 'drop-shadow-[0_1px_2px_rgba(95,20,0,0.45)]' : ''
-                    }`}
-                  >
-                    {dict.chat.tabChats}
-                  </span>
-                  {unreadChatsCount > 0 && (
-                    <span
-                      className={`relative z-10 min-w-[16px] h-4 px-1 rounded-full text-[10px] font-bold inline-flex items-center justify-center tabular-nums ${
-                        sidebarTab === 'chats'
-                          ? 'bg-black/25 text-white'
-                          : 'bg-[#FF1600] text-white'
-                      }`}
-                    >
-                      {unreadChatsCount > 99 ? '99+' : unreadChatsCount}
-                    </span>
-                  )}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSidebarTab('calls')}
-                  className={`relative z-10 py-1.5 px-3.5 sm:px-4 rounded-full flex items-center justify-center gap-1.5 text-xs font-bold transition-colors whitespace-nowrap ${
-                    sidebarTab === 'calls'
-                      ? 'text-white'
-                      : 'text-[#B8BFD0] hover:text-white'
-                  }`}
-                >
-                  {sidebarTab === 'calls' && (
-                    <motion.span
-                      layoutId="chatSidebarActivePill"
-                      transition={{ type: 'spring', stiffness: 480, damping: 36 }}
-                      style={{
-                        background:
-                          'linear-gradient(120deg, #FFF700 0%, #FFB300 28%, #FF6500 66%, #FF1600 100%)',
-                      }}
-                      className="absolute inset-0 rounded-full pointer-events-none"
-                      aria-hidden="true"
-                    />
-                  )}
-                  <CallOutlineSvgIcon
-                    active={sidebarTab === 'calls'}
-                    className={`relative z-10 w-4 h-4 shrink-0 ${
-                      sidebarTab === 'calls' ? 'drop-shadow-[0_1px_2px_rgba(95,20,0,0.45)]' : ''
-                    }`}
-                  />
-                  <span
-                    className={`relative z-10 ${
-                      sidebarTab === 'calls' ? 'drop-shadow-[0_1px_2px_rgba(95,20,0,0.45)]' : ''
-                    }`}
-                  >
-                    {dict.chat.tabCalls}
-                  </span>
-                </button>
-              </div>
+              <LiquidGlassSegmentedDock<'chats' | 'calls'>
+                ariaLabel="Chuyển giữa Hội thoại và Cuộc gọi"
+                tone="dark"
+                size="sm"
+                fullWidth
+                value={sidebarTab}
+                onChange={setSidebarTab}
+                options={[
+                  {
+                    id: 'chats',
+                    label: dict.chat.tabChats,
+                    badge: unreadChatsCount,
+                    icon: <MessageCircle strokeWidth={TAMI_ICON_STROKE} className="w-4 h-4" />,
+                  },
+                  {
+                    id: 'calls',
+                    label: dict.chat.tabCalls,
+                    icon: <CallOutlineSvgIcon active={sidebarTab === 'calls'} className="w-4 h-4" />,
+                  },
+                ]}
+              />
             </div>
 
             {/* Search Bar */}
@@ -2897,47 +2836,34 @@ export function ChatPage() {
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder={dict.chat.searchPlaceholder}
-                className="w-full min-h-[40px] pl-10 pr-9 rounded-full bg-white/[0.06] hover:bg-white/[0.09] focus:bg-[#1B1F2D] border border-white/[0.10] focus:border-[#FF6500]/70 focus:ring-2 focus:ring-[#FF6500]/25 backdrop-blur-md text-sm text-[#F4F6FB] placeholder:text-[#7D8596] focus:outline-none transition-all shadow-sm"
+                className="w-full min-h-[40px] pl-10 pr-10 rounded-full bg-white/[0.06] hover:bg-white/[0.09] focus:bg-[#1B1F2D] border border-white/[0.10] focus:border-[#FF6500]/70 focus:ring-2 focus:ring-[#FF6500]/25 backdrop-blur-md text-sm text-[#F4F6FB] placeholder:text-[#7D8596] focus:outline-none transition-all shadow-sm"
               />
               {searchQuery && (
-                <button
-                  type="button"
+                <LiquidGlassCloseButton
+                  size="xs"
+                  tone="dark"
                   onClick={() => setSearchQuery('')}
-                  aria-label="Xóa tìm kiếm"
-                  className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-[#8E96A8] hover:text-white"
-                >
-                  <X strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5" />
-                </button>
+                  ariaLabel="Xóa tìm kiếm"
+                  className="!absolute right-1.5 top-1/2 -translate-y-1/2"
+                />
               )}
             </div>
 
             {/* Conversation Filter Bar (Tất cả / Yêu thích / Chưa đọc) */}
             {sidebarTab === 'chats' && (
-              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-                {(
-                  [
-                    { id: 'all', label: 'Tất cả' },
-                    { id: 'favorites', label: 'Yêu thích' },
-                    { id: 'unread', label: 'Chưa đọc' },
-                  ] as const
-                ).map((f) => {
-                  const active = sidebarFilter === f.id;
-                  return (
-                    <button
-                      key={f.id}
-                      type="button"
-                      onClick={() => setSidebarFilter(f.id)}
-                      className={`px-3 py-1 rounded-xl text-[11px] font-bold transition-all whitespace-nowrap border ${
-                        active
-                          ? 'bg-[#FF6500]/18 border-[#FF6500]/45 text-[#FFB300]'
-                          : 'bg-white/[0.04] border-white/[0.07] text-[#9CA3AF] hover:text-white hover:bg-white/[0.08]'
-                      }`}
-                    >
-                      {f.label}
-                    </button>
-                  );
-                })}
-              </div>
+              <LiquidGlassSegmentedDock<'all' | 'favorites' | 'unread'>
+                ariaLabel="Lọc danh sách cuộc trò chuyện"
+                tone="dark"
+                size="xs"
+                fullWidth
+                value={sidebarFilter}
+                onChange={setSidebarFilter}
+                options={[
+                  { id: 'all', label: 'Tất cả' },
+                  { id: 'favorites', label: 'Yêu thích' },
+                  { id: 'unread', label: 'Chưa đọc' },
+                ]}
+              />
             )}
 
             {/* Opt-in Browser Notification Permission Banner (if default) */}
@@ -2957,14 +2883,12 @@ export function ChatPage() {
                   >
                     {dict.notifications.permissionEnableBtn}
                   </button>
-                  <button
-                    type="button"
+                  <LiquidGlassCloseButton
+                    size="xs"
+                    tone="dark"
                     onClick={() => setNotifBannerDismissed(true)}
-                    aria-label={dict.notifications.permissionLaterBtn}
-                    className="p-1 rounded-full text-[var(--tami-text-muted)] hover:text-[var(--tami-text-primary)]"
-                  >
-                    <X strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5" />
-                  </button>
+                    ariaLabel={dict.notifications.permissionLaterBtn}
+                  />
                 </div>
               </div>
             )}
@@ -4061,13 +3985,12 @@ export function ChatPage() {
                                 >
                                   <div className="flex items-center justify-between text-[11px] font-bold text-[var(--tami-text-primary)] pb-1 border-b border-[var(--tami-divider)]">
                                     <span>Cảm xúc ({totalReactions})</span>
-                                    <button
-                                      type="button"
+                                    <LiquidGlassCloseButton
+                                      size="xs"
+                                      tone="dark"
                                       onClick={() => setReactionDetailMsgId(null)}
-                                      className="p-0.5 text-[var(--tami-text-muted)]"
-                                    >
-                                      <X strokeWidth={TAMI_ICON_STROKE} className="w-3 h-3" />
-                                    </button>
+                                      ariaLabel="Đóng chi tiết cảm xúc"
+                                    />
                                   </div>
                                   {reactionEntries.flatMap(([emoji, users]) =>
                                     users.map((uid) => {
@@ -4220,42 +4143,27 @@ export function ChatPage() {
                 {/* Emoji & Custom SVG Sticker Popover */}
                 {pickerOpen && (
                   <div className="absolute bottom-full left-3 right-3 sm:left-4 sm:right-auto sm:w-80 mb-2 rounded-2xl tami-glass-strong p-3 shadow-2xl border border-[var(--tami-glass-specular)] z-30 space-y-2.5">
-                    <div className="flex items-center justify-between gap-1">
-                      <div className="grid grid-cols-4 gap-1 flex-1 text-[11px] font-bold">
-                        {(
-                          [
-                            { id: 'sticker', label: 'Sticker', icon: Sticker },
-                            { id: 'emoji', label: 'Emoji', icon: Smile },
-                            { id: 'fav', label: 'Thích', icon: Heart },
-                            { id: 'recent', label: 'Gần đây', icon: Clock },
-                          ] as const
-                        ).map((t) => {
-                          const IconComp = t.icon;
-                          return (
-                            <button
-                              key={t.id}
-                              type="button"
-                              onClick={() => setPickerTab(t.id)}
-                              className={`py-1.5 px-1 rounded-lg transition-colors inline-flex items-center justify-center gap-1 ${
-                                pickerTab === t.id
-                                  ? 'bg-[var(--tami-canvas-elevated)] text-[var(--tami-accent-text)]'
-                                  : 'text-[var(--tami-text-secondary)]'
-                              }`}
-                            >
-                              <IconComp strokeWidth={TAMI_ICON_STROKE} className="w-3 h-3 shrink-0" />
-                              <span className="truncate">{t.label}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                      <button
-                        type="button"
+                    <div className="flex items-center justify-between gap-1.5">
+                      <LiquidGlassSegmentedDock<'sticker' | 'emoji' | 'fav' | 'recent'>
+                        ariaLabel="Chọn mục sticker hoặc emoji"
+                        tone="dark"
+                        size="xs"
+                        fullWidth
+                        value={pickerTab}
+                        onChange={setPickerTab}
+                        options={[
+                          { id: 'sticker', label: 'Sticker', icon: <Sticker strokeWidth={TAMI_ICON_STROKE} className="w-3 h-3" /> },
+                          { id: 'emoji', label: 'Emoji', icon: <Smile strokeWidth={TAMI_ICON_STROKE} className="w-3 h-3" /> },
+                          { id: 'fav', label: 'Thích', icon: <Heart strokeWidth={TAMI_ICON_STROKE} className="w-3 h-3" /> },
+                          { id: 'recent', label: 'Gần đây', icon: <Clock strokeWidth={TAMI_ICON_STROKE} className="w-3 h-3" /> },
+                        ]}
+                      />
+                      <LiquidGlassCloseButton
+                        size="xs"
+                        tone="dark"
                         onClick={() => setPickerOpen(false)}
-                        aria-label="Đóng bảng sticker"
-                        className="p-1 rounded-lg text-[var(--tami-text-muted)]"
-                      >
-                        <X strokeWidth={TAMI_ICON_STROKE} className="w-4 h-4" />
-                      </button>
+                        ariaLabel="Đóng bảng sticker"
+                      />
                     </div>
 
                     {pickerTab === 'emoji' ? (
@@ -4357,18 +4265,16 @@ export function ChatPage() {
                       </p>
                       <p className="text-[#A3ABB9] truncate">{editingMessageTarget.content}</p>
                     </div>
-                    <button
-                      type="button"
+                    <LiquidGlassCloseButton
+                      size="xs"
+                      tone="dark"
                       onClick={() => {
                         setEditingMessageTarget(null);
                         setMessageInput('');
                         if (textareaRef.current) textareaRef.current.style.height = 'auto';
                       }}
-                      aria-label="Hủy chỉnh sửa"
-                      className="p-1 text-[#8E96A8] hover:text-white"
-                    >
-                      <X strokeWidth={TAMI_ICON_STROKE} className="w-4 h-4" />
-                    </button>
+                      ariaLabel="Hủy chỉnh sửa"
+                    />
                   </div>
                 )}
 
@@ -4381,14 +4287,12 @@ export function ChatPage() {
                       </p>
                       <p className="text-[#A3ABB9] truncate">{replyTo.content}</p>
                     </div>
-                    <button
-                      type="button"
+                    <LiquidGlassCloseButton
+                      size="xs"
+                      tone="dark"
                       onClick={() => setReplyTo(null)}
-                      aria-label="Hủy trả lời"
-                      className="p-1 text-[#8E96A8] hover:text-white"
-                    >
-                      <X strokeWidth={TAMI_ICON_STROKE} className="w-4 h-4" />
-                    </button>
+                      ariaLabel="Hủy trả lời"
+                    />
                   </div>
                 )}
 
@@ -4527,15 +4431,14 @@ export function ChatPage() {
                               </button>
                             )}
 
-                            <button
-                              type="button"
+                            <LiquidGlassCloseButton
+                              size="xs"
+                              tone="dark"
+                              accent="danger"
                               onClick={() => removeAttachment(att.id)}
-                              aria-label={att.status === 'uploading' ? 'Hủy tải lên' : 'Xóa tệp'}
+                              ariaLabel={att.status === 'uploading' ? 'Hủy tải lên' : 'Xóa tệp'}
                               title={att.status === 'uploading' ? 'Hủy tải lên' : 'Xóa tệp khỏi hàng đợi'}
-                              className="p-1 rounded-lg hover:bg-black/15 text-[var(--tami-text-muted)] hover:text-red-400"
-                            >
-                              <X strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5" />
-                            </button>
+                            />
                           </div>
                         </div>
                       );

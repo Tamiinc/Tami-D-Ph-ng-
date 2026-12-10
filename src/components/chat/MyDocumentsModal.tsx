@@ -15,6 +15,7 @@ import {
   Search,
 } from 'lucide-react';
 import { Modal } from '@/src/components/ui/Modal';
+import { LiquidGlassSegmentedDock } from '@/src/components/ui/LiquidGlassSegmentedDock';
 import { SmartImage } from '@/src/components/ui/SmartImage';
 import { TamiGradientSpinner } from '@/src/components/ui/TamiGradientSpinner';
 import { TAMI_ICON_STROKE } from '@/src/components/ui/TamiIcons';
@@ -340,28 +341,23 @@ export function MyDocumentsModal({
           </button>
         </div>
 
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
-          {[
-            { id: 'all' as DocTab, label: 'Tất cả' },
-            { id: 'photos' as DocTab, label: 'Ảnh' },
-            { id: 'videos' as DocTab, label: 'Video' },
-            { id: 'links' as DocTab, label: 'Liên kết' },
-            { id: 'files' as DocTab, label: 'Tài liệu' },
-          ].map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setTab(t.id)}
-              className={`px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition-colors ${
-                tab === t.id
-                  ? 'tami-gradient text-white shadow-sm'
-                  : 'bg-white/[0.06] text-[#B8BFD0] hover:bg-white/[0.12] hover:text-white'
-              }`}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
+        <LiquidGlassSegmentedDock<DocTab>
+          ariaLabel="Lọc loại tài liệu"
+          size="sm"
+          tone="dark"
+          fullWidth={false}
+          equalWidth={false}
+          className="max-w-full overflow-x-auto no-scrollbar"
+          value={tab}
+          onChange={setTab}
+          options={[
+            { id: 'all', label: 'Tất cả' },
+            { id: 'photos', label: 'Ảnh' },
+            { id: 'videos', label: 'Video' },
+            { id: 'links', label: 'Liên kết' },
+            { id: 'files', label: 'Tài liệu' },
+          ]}
+        />
 
         {downloadError && (
           <p className="text-xs font-semibold text-red-400 bg-red-500/10 border border-red-500/25 rounded-xl px-3 py-2">

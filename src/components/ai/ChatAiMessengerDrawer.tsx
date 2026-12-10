@@ -5,9 +5,10 @@ import {
   MessageSquareText,
   Sparkles,
   Wand2,
-  X,
 } from 'lucide-react';
 import { TamiGradientSpinner } from '@/src/components/ui/TamiGradientSpinner';
+import { LiquidGlassSegmentedDock } from '@/src/components/ui/LiquidGlassSegmentedDock';
+import { LiquidGlassCloseButton } from '@/src/components/ui/LiquidGlassCloseButton';
 import {
   extractMessengerInsertCandidates,
   getAiConsentApproved,
@@ -158,66 +159,52 @@ export function ChatAiMessengerDrawer({
             </p>
           </div>
         </div>
-        <button
-          type="button"
+        <LiquidGlassCloseButton
+          size="sm"
+          tone="dark"
           onClick={onClose}
-          aria-label="Đóng AI Messenger"
-          className="w-8 h-8 rounded-xl tami-glass-subtle flex items-center justify-center text-[var(--tami-text-muted)] hover:text-[var(--tami-text-primary)]"
-        >
-          <X strokeWidth={TAMI_ICON_STROKE} className="w-4 h-4" />
-        </button>
+          ariaLabel="Đóng AI Messenger"
+        />
       </div>
 
-      {/* Mode Switcher (Soft-rounded Liquid Glass tabs) */}
-      <div className="flex flex-wrap gap-1.5">
-        {(
-          [
-            { id: 'reply', label: 'Gợi ý trả lời' },
-            { id: 'grammar', label: 'Sửa chính tả' },
-            { id: 'rewrite', label: 'Viết lại' },
-            { id: 'compose', label: 'Soạn tin' },
-            { id: 'summarize_chat', label: 'Tóm tắt chat' },
-          ] as const
-        ).map((m) => (
-          <button
-            key={m.id}
-            type="button"
-            onClick={() => setMode(m.id)}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
-              mode === m.id
-                ? 'bg-gradient-to-r from-[#FF1600] via-[#FF6500] to-[#FFB300] text-white shadow-sm'
-                : 'tami-glass-subtle text-[var(--tami-text-secondary)] hover:text-[var(--tami-text-primary)]'
-            }`}
-          >
-            {m.label}
-          </button>
-        ))}
-      </div>
+      {/* Mode Switcher (Liquid Glass Segmented Dock) */}
+      <LiquidGlassSegmentedDock<MessengerActionMode>
+        ariaLabel="Chế độ AI Messenger"
+        size="xs"
+        tone="dark"
+        fullWidth={false}
+        equalWidth={false}
+        className="max-w-full overflow-x-auto no-scrollbar"
+        value={mode}
+        onChange={setMode}
+        options={[
+          { id: 'reply', label: 'Gợi ý trả lời' },
+          { id: 'grammar', label: 'Sửa chính tả' },
+          { id: 'rewrite', label: 'Viết lại' },
+          { id: 'compose', label: 'Soạn tin' },
+          { id: 'summarize_chat', label: 'Tóm tắt chat' },
+        ]}
+      />
 
       {/* Tone Switcher */}
-      <div className="flex flex-wrap items-center gap-1.5">
-        <span className="text-[11px] font-bold text-[var(--tami-text-muted)] mr-1">Sắc thái:</span>
-        {(
-          [
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-[11px] font-bold text-[var(--tami-text-muted)]">Sắc thái:</span>
+        <LiquidGlassSegmentedDock<MessengerTone>
+          ariaLabel="Sắc thái AI Messenger"
+          size="xs"
+          tone="dark"
+          fullWidth={false}
+          equalWidth={false}
+          className="max-w-full overflow-x-auto no-scrollbar"
+          value={tone}
+          onChange={setTone}
+          options={[
             { id: 'friendly', label: 'Thân thiện' },
             { id: 'professional', label: 'Chuyên nghiệp' },
             { id: 'concise', label: 'Ngắn gọn' },
             { id: 'humorous', label: 'Hài hước' },
-          ] as const
-        ).map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            onClick={() => setTone(t.id)}
-            className={`px-2.5 py-1 rounded-xl text-[11px] font-bold transition-all ${
-              tone === t.id
-                ? 'tami-gradient-soft border border-[#FF6500]/45 text-[var(--tami-accent-text)]'
-                : 'tami-glass-subtle text-[var(--tami-text-secondary)]'
-            }`}
-          >
-            {t.label}
-          </button>
-        ))}
+          ]}
+        />
       </div>
 
       {/* Prompt / Instruction Input */}

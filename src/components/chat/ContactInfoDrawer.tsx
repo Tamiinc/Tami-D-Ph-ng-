@@ -22,9 +22,9 @@ import {
   Trash2,
   UserPlus,
   Users,
-  X,
 } from 'lucide-react';
 import { Avatar } from '@/src/components/ui/Avatar';
+import { LiquidGlassCloseButton } from '@/src/components/ui/LiquidGlassCloseButton';
 import {
   SolidPhoneSvgIcon,
   SolidVideoSvgIcon,
@@ -266,14 +266,12 @@ export function ContactInfoDrawer({
         <h3 className="text-sm font-bold text-white truncate">
           {conversation.isGroup ? 'Thông tin nhóm' : 'Thông tin người liên hệ'}
         </h3>
-        <button
-          type="button"
+        <LiquidGlassCloseButton
+          size="sm"
+          tone="dark"
           onClick={onClose}
-          aria-label="Đóng thông tin liên hệ"
-          className="w-9 h-9 rounded-xl text-[#9CA3AF] hover:text-white hover:bg-white/[0.08] flex items-center justify-center transition-colors"
-        >
-          <X strokeWidth={TAMI_ICON_STROKE} className="w-4 h-4" />
-        </button>
+          ariaLabel="Đóng thông tin liên hệ"
+        />
       </div>
 
       {/* Scrollable Body */}

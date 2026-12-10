@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Eye, X } from 'lucide-react';
+import { Eye } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
+import { LiquidGlassCloseButton } from '@/src/components/ui/LiquidGlassCloseButton';
 
 export interface ProfileProtectedMediaModalProps {
   open: boolean;
@@ -304,17 +305,16 @@ export function ProfileProtectedMediaModal({
           }}
         >
           {/* Floating Close Button */}
-          <button
-            type="button"
+          <LiquidGlassCloseButton
+            size="md"
+            tone="dark"
             onClick={(e) => {
               e.stopPropagation();
               onClose();
             }}
-            aria-label="Đóng"
-            className="fixed top-[calc(16px+env(safe-area-inset-top,0px))] right-4 sm:right-6 z-30 w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 backdrop-blur-md border border-white/25 text-white flex items-center justify-center transition-colors cursor-pointer"
-          >
-            <X className="w-5 h-5" />
-          </button>
+            ariaLabel="Đóng"
+            className="!fixed top-[calc(16px+env(safe-area-inset-top,0px))] right-4 sm:right-6 z-30"
+          />
 
           {isProtected ? (
             /* WHITE ROUNDED SQUARE FRAME + ENCRYPTED PADLOCK FOOTER */

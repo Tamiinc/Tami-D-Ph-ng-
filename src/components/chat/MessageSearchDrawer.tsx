@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { Calendar, ChevronLeft, ChevronRight, CornerDownRight, Search, User, X } from 'lucide-react';
+import { Calendar, ChevronLeft, ChevronRight, CornerDownRight, Search, User } from 'lucide-react';
+import { LiquidGlassCloseButton } from '@/src/components/ui/LiquidGlassCloseButton';
 import { TAMI_ICON_STROKE } from '@/src/components/ui/TamiIcons';
 import { normalizeSearchText } from '@/src/lib/firebase/authService';
 import type { ChatMessage } from '@/src/types/tami';
@@ -112,14 +113,12 @@ export function MessageSearchDrawer({
           <Search strokeWidth={TAMI_ICON_STROKE} className="w-4 h-4 text-[#FB923C] shrink-0" />
           <h3 className="text-sm font-bold text-white truncate">Tìm tin nhắn</h3>
         </div>
-        <button
-          type="button"
+        <LiquidGlassCloseButton
+          size="sm"
+          tone="dark"
           onClick={onClose}
-          aria-label="Đóng tìm kiếm"
-          className="w-9 h-9 rounded-xl text-[#9CA3AF] hover:text-white hover:bg-white/[0.08] flex items-center justify-center transition-colors"
-        >
-          <X strokeWidth={TAMI_ICON_STROKE} className="w-4 h-4" />
-        </button>
+          ariaLabel="Đóng tìm kiếm"
+        />
       </div>
 
       {/* Filters */}
@@ -141,17 +140,16 @@ export function MessageSearchDrawer({
             className="w-full min-h-[40px] pl-9 pr-8 rounded-xl bg-[#1D2130] border border-white/[0.1] text-xs text-[#F4F6FB] placeholder-[#8A93A6] focus:outline-none focus:border-[#FB923C]"
           />
           {keyword && (
-            <button
-              type="button"
+            <LiquidGlassCloseButton
+              size="xs"
+              tone="dark"
               onClick={() => {
                 setKeyword('');
                 setPage(1);
               }}
-              aria-label="Xóa từ khóa"
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#8A93A6] hover:text-white"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
+              ariaLabel="Xóa từ khóa"
+              className="!absolute right-1.5 top-1/2 -translate-y-1/2"
+            />
           )}
         </div>
 

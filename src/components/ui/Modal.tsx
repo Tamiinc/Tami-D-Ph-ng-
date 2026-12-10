@@ -1,6 +1,6 @@
 import React, { useEffect } from 'react';
-import { X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
+import { LiquidGlassCloseButton } from '@/src/components/ui/LiquidGlassCloseButton';
 
 interface ModalProps {
   open: boolean;
@@ -62,18 +62,12 @@ export function Modal({
               }`}
             >
               <h2 className="text-lg font-bold tracking-tight">{title}</h2>
-              <button
-                type="button"
+              <LiquidGlassCloseButton
                 onClick={onClose}
-                aria-label="Đóng"
-                className={`min-w-[40px] min-h-[40px] flex items-center justify-center rounded-xl transition-colors ${
-                  darkSurface
-                    ? 'text-[#9CA3AF] hover:text-white hover:bg-white/10'
-                    : 'text-[var(--tami-text-secondary)] hover:text-[var(--tami-text-primary)] hover:bg-[var(--tami-glass-subtle)]'
-                }`}
-              >
-                <X className="w-5 h-5" />
-              </button>
+                ariaLabel="Đóng"
+                size="md"
+                tone={darkSurface ? 'dark' : 'auto'}
+              />
             </div>
             <div className="pt-4">{children}</div>
           </motion.div>

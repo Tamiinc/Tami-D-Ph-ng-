@@ -29,11 +29,11 @@ interface TabSlotMetric {
 function DockSvgIcon({
   children,
   active,
-  gradientId: _gradientId,
+  isDark,
 }: {
   children: React.ReactNode;
   active: boolean;
-  gradientId: string;
+  isDark: boolean;
 }) {
   return (
     <svg
@@ -41,7 +41,7 @@ function DockSvgIcon({
       height="18"
       viewBox="0 0 24 24"
       fill="none"
-      stroke={active ? '#FFFFFF' : 'currentColor'}
+      stroke={active ? (isDark ? '#FFFFFF' : '#007AFF') : 'currentColor'}
       strokeWidth={active ? 2.15 : 1.75}
       strokeLinecap="round"
       strokeLinejoin="round"
@@ -62,7 +62,7 @@ export function LiquidGlassDock() {
   } = useAppState();
   const { dict } = useLanguage();
   const { theme } = useTheme();
-  const isDark = theme === 'dark';
+  const isDark = theme === 'dark' || theme === 'night' || route === 'chat';
 
   const rawId = useId();
   const safeId = rawId.replace(/[^a-zA-Z0-9_-]/g, '');
@@ -130,6 +130,11 @@ export function LiquidGlassDock() {
     width: 74,
     lensBoost: 0,
     targetLens: 0,
+    barExpand: 0,
+    targetBarExpand: 0,
+    velBarExpand: 0,
+    sinkOffset: 0,
+    velSink: 0,
     visible: false,
     rafId: null as number | null,
     lastTime: 0,
@@ -151,7 +156,7 @@ export function LiquidGlassDock() {
         label: dict.nav.chat,
         badge: unreadChatsCount,
         renderIcon: (active) => (
-          <DockSvgIcon active={active} gradientId={dockIconGradientId}>
+          <DockSvgIcon active={active} isDark={isDark}>
             <path d="M4.5 11.5C4.5 7.63 7.86 4.5 12 4.5C16.14 4.5 19.5 7.63 19.5 11.5C19.5 15.37 16.14 18.5 12 18.5C10.72 18.5 9.51 18.2 8.46 17.68L4.75 19L5.65 15.48C4.92 14.32 4.5 12.96 4.5 11.5Z" />
           </DockSvgIcon>
         ),
@@ -167,14 +172,14 @@ export function LiquidGlassDock() {
         id: 'settings',
         label: dict.nav.settings,
         renderIcon: (active) => (
-          <DockSvgIcon active={active} gradientId={dockIconGradientId}>
+          <DockSvgIcon active={active} isDark={isDark}>
             <circle cx="12" cy="12" r="3.1" />
             <path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-2 2 2 2 0 01-2-2v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83 0 2 2 0 010-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 01-2-2 2 2 0 012-2h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 010-2.83 2 2 0 012.83 0l.06.06a1.65 1.65 0 001.82.33H9a1.65 1.65 0 001-1.51V3a2 2 0 012-2 2 2 0 012 2v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 0 2 2 0 010 2.83l-.06.06a1.65 1.65 0 00-.33 1.82V9a1.65 1.65 0 001.51 1H21a2 2 0 012 2 2 2 0 01-2 2h-.09a1.65 1.65 0 00-1.51 1z" />
           </DockSvgIcon>
         ),
       },
     ],
-    [dict.nav.chat, dict.nav.calls, dict.nav.settings, unreadChatsCount, dockIconGradientId]
+    [dict.nav.chat, dict.nav.calls, dict.nav.settings, unreadChatsCount, isDark]
   );
 
   const isDockRoute = (value: RouteId): value is DockTabId =>
@@ -203,6 +208,7 @@ export function LiquidGlassDock() {
 
   const applyPillVisual = useCallback(() => {
     const s = springRef.current;
+    const dockEl = dockRef.current;
     const pillEl = pillRef.current;
     const primaryEl = primaryBlobRef.current;
     const trailEl = trailBlobRef.current;
@@ -214,11 +220,17 @@ export function LiquidGlassDock() {
     const absVel = Math.abs(velNorm);
 
     const stretchFactor = Math.min(0.18, absDelta / 120 + absVel * 0.11);
-    const sx = s.scale * (1 + stretchFactor);
-    const sy = s.scale * (1 - stretchFactor * 0.16);
+    const sx = s.scale * (1 + stretchFactor + s.sinkOffset * 0.02);
+    const sy = s.scale * (1 - stretchFactor * 0.14 + s.sinkOffset * 0.025);
 
     const dispersionAngle = 115 + velNorm * 52 + s.left * 0.35;
     const liquidEnergy = Math.min(1, 0.18 + s.lensBoost * 0.82 + absVel * 0.30);
+
+    if (dockEl) {
+      const dockScaleX = 1 + s.barExpand * 0.024;
+      const dockScaleY = 1 + s.barExpand * 0.042;
+      dockEl.style.transform = `scale(${dockScaleX.toFixed(4)}, ${dockScaleY.toFixed(4)})`;
+    }
 
     if (pillEl) {
       pillEl.style.opacity = s.visible ? '1' : '0';
@@ -298,9 +310,13 @@ export function LiquidGlassDock() {
         s.trailLeft = s.targetLeft;
         s.scale = s.targetScale;
         s.lensBoost = s.targetLens;
+        s.barExpand = s.targetBarExpand;
+        s.sinkOffset = 0;
         s.velLeft = 0;
         s.velTrail = 0;
         s.velScale = 0;
+        s.velBarExpand = 0;
+        s.velSink = 0;
         applyPillVisual();
         s.rafId = null;
         s.lastTime = 0;
@@ -325,7 +341,15 @@ export function LiquidGlassDock() {
       s.velScale += forceScale * dt;
       s.scale += s.velScale * dt;
 
-      const lensRate = s.targetLens > s.lensBoost ? 12.0 : 6.8;
+      const barForce = (s.targetBarExpand - s.barExpand) * 260 - s.velBarExpand * 22;
+      s.velBarExpand += barForce * dt;
+      s.barExpand = Math.max(0, Math.min(1.1, s.barExpand + s.velBarExpand * dt));
+
+      const sinkForce = (0 - s.sinkOffset) * 220 - s.velSink * 20;
+      s.velSink += sinkForce * dt;
+      s.sinkOffset += s.velSink * dt;
+
+      const lensRate = s.targetLens > s.lensBoost ? 14.0 : 6.8;
       s.lensBoost += (s.targetLens - s.lensBoost) * Math.min(1, dt * lensRate);
       if (Math.abs(s.targetLens - s.lensBoost) < 0.005 && s.targetLens === 0) {
         s.lensBoost = 0;
@@ -337,15 +361,21 @@ export function LiquidGlassDock() {
       const trailDone = Math.abs(s.left - s.trailLeft) < 0.25 && Math.abs(s.velTrail) < 0.8;
       const scaleDone = Math.abs(s.targetScale - s.scale) < 0.0015 && Math.abs(s.velScale) < 0.03;
       const lensDone = Math.abs(s.targetLens - s.lensBoost) < 0.005;
+      const expandDone = Math.abs(s.targetBarExpand - s.barExpand) < 0.005 && Math.abs(s.velBarExpand) < 0.02;
+      const sinkDone = Math.abs(s.sinkOffset) < 0.01 && Math.abs(s.velSink) < 0.05;
 
-      if (!dragRef.current.active && leftDone && trailDone && scaleDone && lensDone) {
+      if (!dragRef.current.active && leftDone && trailDone && scaleDone && lensDone && expandDone && sinkDone) {
         s.left = s.targetLeft;
         s.trailLeft = s.targetLeft;
         s.scale = s.targetScale;
         s.lensBoost = s.targetLens;
+        s.barExpand = s.targetBarExpand;
+        s.sinkOffset = 0;
         s.velLeft = 0;
         s.velTrail = 0;
         s.velScale = 0;
+        s.velBarExpand = 0;
+        s.velSink = 0;
         applyPillVisual();
         s.rafId = null;
         s.lastTime = 0;
@@ -508,8 +538,10 @@ export function LiquidGlassDock() {
     setIsLensActive(true);
 
     s.visible = true;
-    s.targetScale = prefersReducedMotion ? 1.0 : 1.07;
+    s.targetScale = prefersReducedMotion ? 1.0 : 1.09;
     s.targetLens = 1.0;
+    s.targetBarExpand = prefersReducedMotion ? 0 : 1.0;
+    s.velSink = prefersReducedMotion ? 0 : -1.2;
 
     setDockPointer({
       active: true,
@@ -555,16 +587,16 @@ export function LiquidGlassDock() {
       const rawLeft = d.startLeft + dx;
       let targetLeft = rawLeft;
       if (rawLeft < d.minLeft) {
-        targetLeft = d.minLeft + (rawLeft - d.minLeft) * 0.2;
+        targetLeft = d.minLeft + 10 * Math.tanh((rawLeft - d.minLeft) / 18);
       } else if (rawLeft > d.maxLeft) {
-        targetLeft = d.maxLeft + (rawLeft - d.maxLeft) * 0.2;
+        targetLeft = d.maxLeft + 10 * Math.tanh((rawLeft - d.maxLeft) / 18);
       }
-      targetLeft = Math.max(d.minLeft - 10, Math.min(d.maxLeft + 10, targetLeft));
 
       const s = springRef.current;
       s.targetLeft = targetLeft;
-      s.targetScale = prefersReducedMotion ? 1.0 : 1.09;
+      s.targetScale = prefersReducedMotion ? 1.0 : 1.11;
       s.targetLens = 1.0;
+      s.targetBarExpand = prefersReducedMotion ? 0 : 1.0;
 
       const nearest = findNearestTabAtLeft(d.slots, s.left, s.width);
       if (nearest) {
@@ -599,6 +631,8 @@ export function LiquidGlassDock() {
     }
 
     const s = springRef.current;
+    s.targetBarExpand = 0;
+    s.velSink = prefersReducedMotion ? 0 : -1.5;
 
     if (cancelled) {
       s.targetScale = 1.0;
@@ -714,9 +748,9 @@ export function LiquidGlassDock() {
           }}
           onPointerUp={(e) => finishInteraction(e, false)}
           onPointerCancel={(e) => finishInteraction(e, true)}
-          className={`liquid-dock-shell ${dockWebGLReady ? 'dock-webgl-active' : 'dock-webgl-fallback'} ${
-            isHeld ? 'dock-held' : ''
-          } ${isDragging ? 'dock-dragging' : ''}`}
+          className={`liquid-dock-shell ${isDark ? 'is-tone-dark' : ''} ${
+            dockWebGLReady ? 'dock-webgl-active' : 'dock-webgl-fallback'
+          } ${isHeld ? 'dock-held' : ''} ${isDragging ? 'dock-dragging' : ''}`}
         >
           {/* Base Dock Shell WebGL Optical Glass */}
           <div className="dock-webgl-clip" aria-hidden="true">

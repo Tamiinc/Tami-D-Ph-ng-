@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, MoreHorizontal, Search, Share2, X } from 'lucide-react';
+import { ArrowLeft, MoreHorizontal, Search, Share2 } from 'lucide-react';
 import { Avatar } from '@/src/components/ui/Avatar';
+import { LiquidGlassCloseButton } from '@/src/components/ui/LiquidGlassCloseButton';
 import { TAMI_ICON_STROKE, VerifiedGradientBadge } from '@/src/components/ui/TamiIcons';
 import type { UserProfile, UserVerificationSummary } from '@/src/types/tami';
 
@@ -113,14 +114,12 @@ export function ProfileStickyHeader({
                   className="w-full min-h-[34px] pl-8 pr-7 rounded-xl tami-glass-subtle text-xs text-[var(--tami-text-primary)] placeholder:text-[var(--tami-text-muted)] focus:outline-none focus:ring-2 focus:ring-[#FF6500]"
                 />
                 {searchQuery && (
-                  <button
-                    type="button"
+                  <LiquidGlassCloseButton
+                    size="xs"
                     onClick={() => onSearchChange('')}
-                    aria-label="Xóa từ khóa"
-                    className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--tami-text-muted)] hover:text-[var(--tami-text-primary)]"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
+                    ariaLabel="Xóa từ khóa"
+                    className="!absolute right-1 top-1/2 -translate-y-1/2"
+                  />
                 )}
               </div>
               <button

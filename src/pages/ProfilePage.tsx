@@ -9,13 +9,14 @@ import {
   PenSquare,
   Search,
   UserX,
-  X,
 } from 'lucide-react';
 import { motion } from 'motion/react';
 import { GlassCard } from '@/src/components/ui/GlassCard';
 import { Avatar } from '@/src/components/ui/Avatar';
 import { Modal } from '@/src/components/ui/Modal';
 import { EmptyState } from '@/src/components/ui/EmptyState';
+import { LiquidGlassSegmentedDock } from '@/src/components/ui/LiquidGlassSegmentedDock';
+import { LiquidGlassCloseButton } from '@/src/components/ui/LiquidGlassCloseButton';
 import { PostCard } from '@/src/components/feed/PostCard';
 import { ImageCropModal } from '@/src/components/media/ImageCropModal';
 import { AccountVerificationSection } from '@/src/components/settings/AccountVerificationSection';
@@ -756,54 +757,28 @@ export function ProfilePage() {
               Đang lọc nội dung trên hồ sơ theo: <strong className="text-[var(--tami-text-primary)]">&ldquo;{searchQuery.trim()}&rdquo;</strong>
             </span>
           </span>
-          <button
-            type="button"
+          <LiquidGlassCloseButton
+            size="xs"
             onClick={() => setSearchQuery('')}
-            className="inline-flex items-center gap-1 font-bold text-[var(--tami-accent-text)] hover:underline"
-          >
-            <X className="w-3.5 h-3.5" />
-            <span>Xóa lọc</span>
-          </button>
+            ariaLabel="Xóa lọc"
+          />
         </div>
       )}
 
       {/* Strictly 3 Profile Tabs: Tất cả · Ảnh · Sự kiện (ZERO Reels tab) */}
-      <div
-        data-swipe-ignore="true"
-        role="tablist"
-        aria-label="Điều hướng nội dung trang cá nhân"
-        className="flex items-center gap-1 p-1 rounded-2xl tami-glass-subtle w-full sm:w-fit"
-      >
-        {(
-          [
-            { id: 'all', label: 'Tất cả', Icon: Layers },
-            { id: 'photos', label: 'Ảnh', Icon: ImageIcon },
-            { id: 'events', label: 'Sự kiện', Icon: Calendar },
-          ] as Array<{ id: ProfileTab; label: string; Icon: React.ComponentType<any> }>
-        ).map(({ id, label, Icon }) => {
-          const active = tab === id;
-          return (
-            <button
-              key={id}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              onClick={() => setTab(id)}
-              className={`flex-1 sm:flex-initial min-h-[38px] px-4 sm:px-5 rounded-xl text-xs font-bold whitespace-nowrap inline-flex items-center justify-center gap-1.5 transition-all ${
-                active
-                  ? 'bg-[var(--tami-canvas-elevated)] text-[var(--tami-text-primary)] border border-[var(--tami-glass-specular)] shadow-sm'
-                  : 'text-[var(--tami-text-secondary)] hover:text-[var(--tami-text-primary)]'
-              }`}
-            >
-              <Icon
-                strokeWidth={TAMI_ICON_STROKE}
-                className={`w-3.5 h-3.5 ${active ? 'text-[#FF6500]' : ''}`}
-              />
-              <span>{label}</span>
-            </button>
-          );
-        })}
-      </div>
+      <LiquidGlassSegmentedDock<ProfileTab>
+        ariaLabel="Điều hướng nội dung trang cá nhân"
+        size="sm"
+        fullWidth={false}
+        className="w-full sm:w-auto"
+        value={tab}
+        onChange={setTab}
+        options={[
+          { id: 'all', label: 'Tất cả', icon: <Layers strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5" /> },
+          { id: 'photos', label: 'Ảnh', icon: <ImageIcon strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5" /> },
+          { id: 'events', label: 'Sự kiện', icon: <Calendar strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5" /> },
+        ]}
+      />
 
       {/* Swipeable Tab Content Container (isolated from AppShell root tab swipe) */}
       <div

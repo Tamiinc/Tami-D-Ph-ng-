@@ -15,9 +15,9 @@ import {
   Trash2,
   UserCheck,
   UserPlus,
-  X,
 } from 'lucide-react';
 import { GlassCard } from '@/src/components/ui/GlassCard';
+import { LiquidGlassCloseButton } from '@/src/components/ui/LiquidGlassCloseButton';
 import { Avatar } from '@/src/components/ui/Avatar';
 import { SmartImage } from '@/src/components/ui/SmartImage';
 import {
@@ -445,14 +445,14 @@ export function PostCard({
                   ) : (
                     <img src={m.url} alt={m.name || 'media'} className="w-full h-full object-cover" />
                   )}
-                  <button
-                    type="button"
+                  <LiquidGlassCloseButton
+                    size="xs"
+                    tone="dark"
+                    accent="danger"
                     onClick={() => setEditMedia((prev) => prev.filter((item) => item.id !== m.id))}
-                    aria-label="Gỡ tệp đính kèm"
-                    className="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/75 text-white flex items-center justify-center hover:bg-red-600"
-                  >
-                    <X className="w-3 h-3" />
-                  </button>
+                    ariaLabel="Gỡ tệp đính kèm"
+                    className="!absolute top-1 right-1"
+                  />
                 </div>
               ))}
             </div>
@@ -829,14 +829,11 @@ export function PostCard({
               <span className="text-[var(--tami-text-secondary)] truncate">
                 Đang trả lời <strong className="text-[var(--tami-accent-text)]">{replyTarget.replyToName}</strong>
               </span>
-              <button
-                type="button"
+              <LiquidGlassCloseButton
+                size="xs"
                 onClick={() => setReplyTarget(null)}
-                className="p-1 text-[var(--tami-text-muted)] hover:text-[var(--tami-text-primary)]"
-                aria-label="Hủy trả lời"
-              >
-                <X strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5" />
-              </button>
+                ariaLabel="Hủy trả lời"
+              />
             </div>
           )}
 
@@ -871,14 +868,13 @@ export function PostCard({
           onClick={() => setLightboxUrl(null)}
           className="fixed inset-0 z-[110] bg-black/85 backdrop-blur-md flex items-center justify-center p-4"
         >
-          <button
-            type="button"
+          <LiquidGlassCloseButton
+            size="md"
+            tone="dark"
             onClick={() => setLightboxUrl(null)}
-            aria-label="Đóng ảnh"
-            className="absolute top-4 right-4 w-10 h-10 rounded-xl bg-white/15 text-white flex items-center justify-center"
-          >
-            <X strokeWidth={TAMI_ICON_STROKE} className="w-5 h-5" />
-          </button>
+            ariaLabel="Đóng ảnh"
+            className="!absolute top-4 right-4"
+          />
           <img
             src={lightboxUrl}
             alt={post.authorName}

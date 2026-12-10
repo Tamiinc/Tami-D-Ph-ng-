@@ -9,6 +9,7 @@ import {
   UserPlus,
 } from 'lucide-react';
 import { Modal } from '@/src/components/ui/Modal';
+import { LiquidGlassSegmentedDock } from '@/src/components/ui/LiquidGlassSegmentedDock';
 import { GradientButton } from '@/src/components/ui/GradientButton';
 import { Avatar } from '@/src/components/ui/Avatar';
 import { TAMI_ICON_STROKE } from '@/src/components/ui/TamiIcons';
@@ -238,42 +239,24 @@ export function ProfileEditModal({
     <Modal open={open} onClose={() => !saving && onClose()} title="Chỉnh sửa hồ sơ" maxWidthClass="max-w-xl">
       <form onSubmit={handleSubmit} className="space-y-4 max-h-[75vh] overflow-y-auto pr-1 text-xs">
         {/* Section Tabs */}
-        <div className="flex flex-wrap gap-1 p-1 rounded-xl tami-glass-subtle">
-          <button
-            type="button"
-            onClick={() => setSection('info')}
-            className={`min-h-[32px] px-3 rounded-lg font-bold transition-colors ${
-              section === 'info'
-                ? 'bg-[var(--tami-canvas-elevated)] text-[var(--tami-text-primary)] shadow-sm'
-                : 'text-[var(--tami-text-muted)]'
-            }`}
-          >
-            Thông tin chung
-          </button>
-          <button
-            type="button"
-            onClick={() => setSection('links')}
-            className={`min-h-[32px] px-3 rounded-lg font-bold transition-colors ${
-              section === 'links'
-                ? 'bg-[var(--tami-canvas-elevated)] text-[var(--tami-text-primary)] shadow-sm'
-                : 'text-[var(--tami-text-muted)]'
-            }`}
-          >
-            Liên kết & Nổi bật
-          </button>
-          <button
-            type="button"
-            onClick={() => setSection('business')}
-            className={`min-h-[32px] px-3 rounded-lg font-bold inline-flex items-center gap-1 transition-colors ${
-              section === 'business'
-                ? 'bg-[var(--tami-canvas-elevated)] text-[var(--tami-text-primary)] shadow-sm'
-                : 'text-[var(--tami-text-muted)]'
-            }`}
-          >
-            <Building2 className="w-3.5 h-3.5 text-[#FF6500]" />
-            <span>Trang doanh nghiệp</span>
-          </button>
-        </div>
+        <LiquidGlassSegmentedDock<'info' | 'links' | 'business'>
+          ariaLabel="Mục chỉnh sửa hồ sơ"
+          size="xs"
+          fullWidth={false}
+          equalWidth={false}
+          className="max-w-full overflow-x-auto no-scrollbar"
+          value={section}
+          onChange={setSection}
+          options={[
+            { id: 'info', label: 'Thông tin chung' },
+            { id: 'links', label: 'Liên kết & Nổi bật' },
+            {
+              id: 'business',
+              label: 'Trang doanh nghiệp',
+              icon: <Building2 className="w-3.5 h-3.5 text-[#FF6500]" />,
+            },
+          ]}
+        />
 
         {section === 'info' && (
           <div className="space-y-3">

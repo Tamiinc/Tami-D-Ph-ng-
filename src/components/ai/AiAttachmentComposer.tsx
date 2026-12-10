@@ -10,7 +10,6 @@ import {
   RefreshCw,
   ShieldAlert,
   Trash2,
-  X,
 } from 'lucide-react';
 import {
   AI_FILE_ACCEPT,
@@ -19,6 +18,7 @@ import {
   prepareAiAttachmentsFromFiles,
   type AiAttachmentItem,
 } from '@/src/lib/ai/aiClient';
+import { LiquidGlassCloseButton } from '@/src/components/ui/LiquidGlassCloseButton';
 import { TAMI_ICON_STROKE } from '@/src/components/ui/TamiIcons';
 
 interface AiAttachmentComposerProps {
@@ -388,14 +388,11 @@ export function AiAttachmentComposer({
                   </p>
                 </div>
               </div>
-              <button
-                type="button"
+              <LiquidGlassCloseButton
+                size="sm"
                 onClick={closeCameraModal}
-                aria-label="Đóng camera"
-                className="w-9 h-9 rounded-xl tami-glass-subtle flex items-center justify-center text-[var(--tami-text-secondary)] hover:text-[var(--tami-text-primary)]"
-              >
-                <X strokeWidth={TAMI_ICON_STROKE} className="w-4 h-4" />
-              </button>
+                ariaLabel="Đóng camera"
+              />
             </div>
 
             <div className="relative rounded-2xl overflow-hidden bg-black aspect-[4/3] flex items-center justify-center border border-white/10">

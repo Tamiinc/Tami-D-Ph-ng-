@@ -23,6 +23,8 @@ import {
   X,
 } from 'lucide-react';
 import { Modal } from '@/src/components/ui/Modal';
+import { LiquidGlassSegmentedDock } from '@/src/components/ui/LiquidGlassSegmentedDock';
+import { LiquidGlassCloseButton } from '@/src/components/ui/LiquidGlassCloseButton';
 import { Avatar } from '@/src/components/ui/Avatar';
 import { GradientButton } from '@/src/components/ui/GradientButton';
 import { IOSToggleSwitch } from '@/src/components/ui/IOSToggleSwitch';
@@ -631,37 +633,43 @@ export function GroupManagementModal({
             )}
           </div>
 
-          <div className="flex items-center gap-1 p-1 rounded-2xl tami-glass-subtle overflow-x-auto">
-            {(
-              [
-                { id: 'info', label: 'Thông tin', icon: Info },
-                { id: 'members', label: `Thành viên (${conversation.participantIds?.length || 0})`, icon: Users },
-                ...(isAdmin
-                  ? [{ id: 'requests' as GroupTabId, label: `Duyệt (${joinRequests.length})`, icon: UserCheck }]
-                  : []),
-                { id: 'permissions', label: 'Phân quyền', icon: ShieldAlert },
-                { id: 'logs', label: 'Nhật ký & Báo cáo', icon: History },
-              ] as Array<{ id: GroupTabId; label: string; icon: any }>
-            ).map((item) => {
-              const IconComp = item.icon;
-              const active = tab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setTab(item.id)}
-                  className={`min-h-[36px] px-3 rounded-xl text-xs font-bold whitespace-nowrap inline-flex items-center gap-1.5 transition-all ${
-                    active
-                      ? 'bg-[var(--tami-canvas-elevated)] text-[var(--tami-text-primary)] shadow-sm border border-[var(--tami-glass-specular)]'
-                      : 'text-[var(--tami-text-secondary)] hover:text-[var(--tami-text-primary)]'
-                  }`}
-                >
-                  <IconComp strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5 shrink-0" />
-                  <span>{item.label}</span>
-                </button>
-              );
-            })}
-          </div>
+          <LiquidGlassSegmentedDock<GroupTabId>
+            ariaLabel="Quản lý nhóm"
+            size="sm"
+            tone="dark"
+            fullWidth={false}
+            equalWidth={false}
+            className="max-w-full overflow-x-auto no-scrollbar"
+            value={tab}
+            onChange={setTab}
+            options={[
+              { id: 'info', label: 'Thông tin', icon: <Info strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5" /> },
+              {
+                id: 'members',
+                label: `Thành viên (${conversation.participantIds?.length || 0})`,
+                icon: <Users strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5" />,
+              },
+              ...(isAdmin
+                ? [
+                    {
+                      id: 'requests' as GroupTabId,
+                      label: `Duyệt (${joinRequests.length})`,
+                      icon: <UserCheck strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5" />,
+                    },
+                  ]
+                : []),
+              {
+                id: 'permissions',
+                label: 'Phân quyền',
+                icon: <ShieldAlert strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5" />,
+              },
+              {
+                id: 'logs',
+                label: 'Nhật ký & Báo cáo',
+                icon: <History strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5" />,
+              },
+            ]}
+          />
 
           {/* TAB 1: INFO & RULES & INVITE */}
           {tab === 'info' && (
@@ -918,13 +926,12 @@ export function GroupManagementModal({
                     <span className="text-xs font-bold text-[var(--tami-text-primary)]">
                       Mời thành viên vào nhóm
                     </span>
-                    <button
-                      type="button"
+                    <LiquidGlassCloseButton
+                      size="xs"
+                      tone="dark"
                       onClick={() => setAddMemberOpen(false)}
-                      className="text-[var(--tami-text-muted)]"
-                    >
-                      <X strokeWidth={TAMI_ICON_STROKE} className="w-4 h-4" />
-                    </button>
+                      ariaLabel="Đóng mời thành viên"
+                    />
                   </div>
                   <input
                     type="text"

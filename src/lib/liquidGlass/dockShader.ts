@@ -157,42 +157,44 @@ export const DOCK_FRAGMENT_SHADER = `
 
     // Crystal-clear optical glass body tint (refracted background stays crisp & bright)
     vec3 shellTint = isDark > 0.5
-      ? mix(vec3(0.86, 0.90, 0.98), vec3(0.68, 0.75, 0.88), smoothstep(-0.4, 0.4, -m2.y))
-      : mix(vec3(1.0, 1.0, 1.0), vec3(0.94, 0.96, 0.99), smoothstep(-0.4, 0.4, -m2.y));
+      ? mix(vec3(0.88, 0.92, 0.99), vec3(0.68, 0.76, 0.89), smoothstep(-0.4, 0.4, -m2.y))
+      : mix(vec3(1.0, 1.0, 1.0), vec3(0.95, 0.97, 1.0), smoothstep(-0.4, 0.4, -m2.y));
 
     vec3 pillTint = isDark > 0.5
-      ? mix(vec3(0.96, 0.98, 1.0), vec3(0.84, 0.88, 0.96), smoothstep(-0.4, 0.4, -m2.y))
+      ? mix(vec3(0.97, 0.99, 1.0), vec3(0.85, 0.90, 0.98), smoothstep(-0.4, 0.4, -m2.y))
       : mix(vec3(1.0, 1.0, 1.0), vec3(0.96, 0.98, 1.0), smoothstep(-0.4, 0.4, -m2.y));
 
     vec3 tintColor = mix(shellTint, pillTint, isPill);
 
-    float shellAlpha = ctrlOpacity * (isDark > 0.5 ? 0.12 : 0.28);
-    float pillAlphaRest = isDark > 0.5 ? 0.16 : 0.36;
-    float pillAlphaHold = mix(0.08, 0.03, dome);
+    float shellAlpha = ctrlOpacity * (isDark > 0.5 ? 0.14 : 0.34);
+    float pillAlphaRest = isDark > 0.5 ? 0.18 : 0.48;
+    float pillAlphaHold = mix(0.08, 0.025, dome);
     float tintAlpha = mix(shellAlpha, mix(pillAlphaRest, pillAlphaHold, lensPulse), isPill);
 
     vec3 baseSurface = mix(refractedRgb, tintColor, tintAlpha);
 
-    // Prismatic edge sheen & sharp curved glass rim reflection
+    // Bevel band & crisp outer specular rim inspired by iOS 26 Liquid Glass UI Kit
     float edgeThickness = mix(0.065, 0.145, ctrlEdgeWidth) + (isPill > 0.5 ? 0.03 * lensPulse : 0.0);
     float rimStart = 1.0 - edgeThickness;
     float prismaticRim = smoothstep(rimStart, 0.975, dist) * (1.0 - smoothstep(0.992, 1.0 + px * 0.4, dist));
+    float depth = clamp(1.0 - dist, 0.0, 1.0);
+    float bevelBand = smoothstep(0.02, 0.16, depth) * (1.0 - smoothstep(0.24, 0.54, depth));
 
     float angle = atan(n.y, n.x);
     float motionPhase = (pa.x / max(aspect, 1.0)) * 0.32 + velNorm * 0.30 + lensPulse * 0.16 + iTime * 0.08;
     float spectralPhase = fract(angle * 0.1591549 + motionPhase);
     vec3 subtlePrism = getSubtlePrism(spectralPhase);
 
-    float dispersionIntensity = (isPill > 0.5 ? mix(0.14, 0.36 + 0.14 * speed, lensPulse) : 0.14) *
+    float dispersionIntensity = (isPill > 0.5 ? mix(0.14, 0.38 + 0.14 * speed, lensPulse) : 0.14) *
       prismaticRim * ctrlDispersion * (0.50 + 0.65 * ctrlLight);
     vec3 prismFringe = subtlePrism * dispersionIntensity;
 
-    // Crisp specular top rim + bottom caustic bounce
-    float lightScale = 0.55 + ctrlLight * 0.75;
-    float crownHighlight = smoothstep(0.78, 0.97, dist) * smoothstep(0.15, 0.85, n.y) * 0.08 * lightScale;
-
-    float bottomRim = smoothstep(0.76, 0.975, dist) * smoothstep(-0.10, -0.82, n.y) *
-      (isPill > 0.5 ? (0.06 + 0.08 * lensPulse) : 0.05) * lightScale;
+    // Crisp specular top rim + bottom caustic + lateral glass sheen
+    float lightScale = 0.62 + ctrlLight * 0.78;
+    float crownHighlight = smoothstep(0.76, 0.975, dist) * smoothstep(0.12, 0.85, n.y) * (isPill > 0.5 ? (0.14 + 0.18 * lensPulse) : 0.12) * lightScale;
+    float bottomRim = smoothstep(0.74, 0.975, dist) * smoothstep(-0.10, -0.82, n.y) *
+      (isPill > 0.5 ? (0.08 + 0.12 * lensPulse) : 0.07) * lightScale;
+    float sideSpec = smoothstep(0.80, 0.975, dist) * abs(n.x) * (isPill > 0.5 ? 0.09 * lensPulse : 0.04) * lightScale;
 
     float pointerGlow = 0.0;
     if (iMouse.z > 0.5) {
@@ -202,20 +204,20 @@ export const DOCK_FRAGMENT_SHADER = `
     }
 
     // Optical Fresnel glass rim reflection
-    float fresnel = pow(clamp(dist, 0.0, 1.0), 3.6) * (isDark > 0.5 ? 0.22 : 0.28) * lightScale;
+    float fresnel = pow(clamp(dist, 0.0, 1.0), 3.4) * (isDark > 0.5 ? 0.24 : 0.32) * lightScale;
 
     vec3 finalRgb = clamp(
-      baseSurface + vec3(crownHighlight + bottomRim + pointerGlow) + fresnel * vec3(0.97, 0.99, 1.0) + prismFringe,
+      baseSurface + bevelBand * (isPill > 0.5 ? 0.10 * lensPulse : 0.04) * vec3(0.95, 0.97, 1.0) + vec3(crownHighlight + bottomRim + sideSpec + pointerGlow) + fresnel * vec3(0.97, 0.99, 1.0) + prismFringe,
       0.0,
       1.0
     );
 
     // High center transparency so distorted/refracted background shines through
-    float rimEnergy = clamp(fresnel * 1.35 + bottomRim + crownHighlight + dispersionIntensity * 0.85, 0.0, 0.45);
-    float shellOpacity = clamp(ctrlOpacity * (isDark > 0.5 ? 0.18 : 0.26) + ctrlGlass * 0.08 + rimEnergy * 0.42, 0.12, 0.46);
-    float pillRadialGlow = isPill > 0.5 ? 0.04 : 0.0;
-    float pillRestOpacity = clamp(pillRadialGlow + rimEnergy * 0.36, 0.07, 0.30);
-    float pillHoldOpacity = clamp(0.10 + rimEnergy * 0.42, 0.08, 0.34);
+    float rimEnergy = clamp(fresnel * 1.35 + bottomRim + crownHighlight + sideSpec + dispersionIntensity * 0.85, 0.0, 0.52);
+    float shellOpacity = clamp(ctrlOpacity * (isDark > 0.5 ? 0.20 : 0.28) + ctrlGlass * 0.08 + rimEnergy * 0.44, 0.14, 0.48);
+    float pillRadialGlow = isPill > 0.5 ? 0.06 : 0.0;
+    float pillRestOpacity = clamp(pillRadialGlow + rimEnergy * 0.38, 0.10, 0.36);
+    float pillHoldOpacity = clamp(0.12 + rimEnergy * 0.46, 0.10, 0.38);
     float pillOpacity = mix(pillRestOpacity, pillHoldOpacity, lensPulse);
     float surfaceOpacity = mix(shellOpacity, pillOpacity, isPill);
 

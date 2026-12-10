@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Film, Image as ImageIcon } from 'lucide-react';
 import { Modal } from '@/src/components/ui/Modal';
+import { LiquidGlassSegmentedDock } from '@/src/components/ui/LiquidGlassSegmentedDock';
 import { EmptyState } from '@/src/components/ui/EmptyState';
 import { TAMI_ICON_STROKE } from '@/src/components/ui/TamiIcons';
 import type { JournalItem, PostItem } from '@/src/types/tami';
@@ -79,34 +80,25 @@ export function ProfileMediaTab({ posts, journals }: ProfileMediaTabProps) {
   return (
     <div className="space-y-4">
       {items.length > 0 && (
-        <div className="inline-flex items-center gap-1 p-1 rounded-xl tami-glass-subtle">
-          {(
-            [
-              { id: 'all', label: `Tất cả (${items.length})` },
-              {
-                id: 'image',
-                label: `Ảnh (${items.filter((i) => i.type === 'image').length})`,
-              },
-              {
-                id: 'video',
-                label: `Video (${items.filter((i) => i.type === 'video').length})`,
-              },
-            ] as const
-          ).map((f) => (
-            <button
-              key={f.id}
-              type="button"
-              onClick={() => setFilter(f.id)}
-              className={`min-h-[32px] px-3 rounded-lg text-xs font-bold transition-colors ${
-                filter === f.id
-                  ? 'bg-[var(--tami-canvas-elevated)] text-[var(--tami-text-primary)] shadow-sm'
-                  : 'text-[var(--tami-text-muted)] hover:text-[var(--tami-text-primary)]'
-              }`}
-            >
-              {f.label}
-            </button>
-          ))}
-        </div>
+        <LiquidGlassSegmentedDock<'all' | 'image' | 'video'>
+          ariaLabel="Lọc ảnh và video"
+          size="xs"
+          fullWidth={false}
+          equalWidth={false}
+          value={filter}
+          onChange={setFilter}
+          options={[
+            { id: 'all', label: `Tất cả (${items.length})` },
+            {
+              id: 'image',
+              label: `Ảnh (${items.filter((i) => i.type === 'image').length})`,
+            },
+            {
+              id: 'video',
+              label: `Video (${items.filter((i) => i.type === 'video').length})`,
+            },
+          ]}
+        />
       )}
 
       {filtered.length === 0 ? (

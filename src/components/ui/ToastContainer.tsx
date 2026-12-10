@@ -1,8 +1,9 @@
 import React, { useEffect, useRef } from 'react';
-import { CheckCircle2, Info, AlertTriangle, X } from 'lucide-react';
+import { CheckCircle2, Info, AlertTriangle } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { useAppState } from '@/src/context/AppStateContext';
 import { showDynamicIsland } from '@/src/lib/ui/dynamicIsland';
+import { LiquidGlassCloseButton } from '@/src/components/ui/LiquidGlassCloseButton';
 
 export function ToastContainer() {
   const { toasts, dismissToast } = useAppState();
@@ -55,14 +56,12 @@ export function ToastContainer() {
               <span className="relative z-10 font-semibold leading-snug line-clamp-2 drop-shadow-[0_1px_2px_rgba(0,0,0,0.22)]">
                 {toast.message}
               </span>
-              <button
-                type="button"
+              <LiquidGlassCloseButton
+                size="xs"
                 onClick={() => dismissToast(toast.id)}
-                aria-label="Đóng thông báo"
-                className="relative z-10 text-[var(--tami-text-secondary)] hover:text-[var(--tami-text-primary)] shrink-0 p-1 rounded-full transition-colors cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
+                ariaLabel="Đóng thông báo"
+                className="relative z-10"
+              />
             </motion.div>
           );
         })}

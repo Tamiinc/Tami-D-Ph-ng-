@@ -19,6 +19,8 @@ import { motion } from 'motion/react';
 import { GlassCard } from '@/src/components/ui/GlassCard';
 import { GradientButton } from '@/src/components/ui/GradientButton';
 import { Avatar } from '@/src/components/ui/Avatar';
+import { LiquidGlassSegmentedDock } from '@/src/components/ui/LiquidGlassSegmentedDock';
+import { LiquidGlassCloseButton } from '@/src/components/ui/LiquidGlassCloseButton';
 import { PostCard } from '@/src/components/feed/PostCard';
 import { EmptyState } from '@/src/components/ui/EmptyState';
 import { PostSkeletonList } from '@/src/components/ui/Skeleton';
@@ -657,16 +659,15 @@ export function FeedPage() {
                         >
                           <RefreshCw strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5" />
                         </button>
-                        <button
-                          type="button"
+                        <LiquidGlassCloseButton
+                          size="xs"
+                          tone="dark"
+                          accent="danger"
                           onClick={() => removePendingMedia(item.id)}
                           disabled={isPublishing}
-                          aria-label="Hủy và xóa tệp đính kèm"
+                          ariaLabel="Hủy và xóa tệp đính kèm"
                           title="Xóa tệp đính kèm"
-                          className="w-7 h-7 rounded-full bg-black/65 text-white flex items-center justify-center hover:bg-red-600 transition-colors disabled:opacity-40"
-                        >
-                          <X strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5" />
-                        </button>
+                        />
                       </div>
 
                       {(item.status === 'queued' ||
@@ -852,37 +853,19 @@ export function FeedPage() {
         </GlassCard>
 
         {/* Feed Tabs: Dành cho bạn / Đang theo dõi / Khám phá */}
-        <div
-          role="tablist"
-          aria-label="Feed filters"
-          className="inline-flex items-center gap-1 p-1 rounded-xl tami-glass-subtle"
-        >
-          {(
-            [
-              { id: 'for_you', label: dict.home.filterForYou },
-              { id: 'following', label: dict.home.filterFollowing },
-              { id: 'explore', label: dict.home.filterExplore },
-            ] as const
-          ).map((tab) => {
-            const active = filter === tab.id;
-            return (
-              <button
-                key={tab.id}
-                role="tab"
-                aria-selected={active}
-                type="button"
-                onClick={() => setFilter(tab.id)}
-                className={`min-h-[36px] px-4 rounded-lg text-xs font-bold whitespace-nowrap transition-all ${
-                  active
-                    ? 'bg-[var(--tami-canvas-elevated)] text-[var(--tami-text-primary)] border border-[var(--tami-glass-specular)] shadow-sm'
-                    : 'text-[var(--tami-text-secondary)] hover:text-[var(--tami-text-primary)]'
-                }`}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
-        </div>
+        <LiquidGlassSegmentedDock<FeedFilter>
+          ariaLabel="Feed filters"
+          size="sm"
+          fullWidth={false}
+          equalWidth={false}
+          value={filter}
+          onChange={setFilter}
+          options={[
+            { id: 'for_you', label: dict.home.filterForYou },
+            { id: 'following', label: dict.home.filterFollowing },
+            { id: 'explore', label: dict.home.filterExplore },
+          ]}
+        />
 
         {/* Feed Stream */}
         {isLoadingFeed ? (
@@ -931,17 +914,15 @@ export function FeedPage() {
                 value={memberSearchQuery}
                 onChange={(e) => setMemberSearchQuery(e.target.value)}
                 placeholder="Tìm tên hoặc @username..."
-                className="w-full min-h-[34px] pl-8 pr-7 rounded-xl tami-glass-subtle text-xs text-[var(--tami-text-primary)] placeholder:text-[var(--tami-text-muted)] focus:outline-none focus:ring-2 focus:ring-[#FF6500]"
+                className="w-full min-h-[34px] pl-8 pr-9 rounded-xl tami-glass-subtle text-xs text-[var(--tami-text-primary)] placeholder:text-[var(--tami-text-muted)] focus:outline-none focus:ring-2 focus:ring-[#FF6500]"
               />
               {memberSearchQuery && (
-                <button
-                  type="button"
+                <LiquidGlassCloseButton
+                  size="xs"
                   onClick={() => setMemberSearchQuery('')}
-                  aria-label="Xóa từ khóa tìm thành viên"
-                  className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--tami-text-muted)] hover:text-[var(--tami-text-primary)]"
-                >
-                  <X className="w-3 h-3" />
-                </button>
+                  ariaLabel="Xóa từ khóa tìm thành viên"
+                  className="!absolute right-1.5 top-1/2 -translate-y-1/2"
+                />
               )}
             </div>
 

@@ -18,7 +18,6 @@ import {
   VideoOff,
   Volume1,
   Volume2,
-  X,
 } from 'lucide-react';
 import {
   Room,
@@ -29,6 +28,7 @@ import {
   type RemoteTrack,
 } from 'livekit-client';
 import { Avatar } from '@/src/components/ui/Avatar';
+import { LiquidGlassCloseButton } from '@/src/components/ui/LiquidGlassCloseButton';
 import { IOSToggleSwitch } from '@/src/components/ui/IOSToggleSwitch';
 import { SolidPhoneSvgIcon, SolidVideoSvgIcon } from '@/src/components/ui/TamiIcons';
 import {
@@ -2132,14 +2132,12 @@ export function CallModal({ call, onClose, diagnosticOverride }: CallModalProps)
                 <p className="text-xs font-bold text-white">
                   {dict.calls.participants} ({remoteParticipants.length + 1})
                 </p>
-                <button
-                  type="button"
+                <LiquidGlassCloseButton
+                  size="sm"
+                  tone="dark"
                   onClick={() => setShowParticipants(false)}
-                  aria-label="Đóng danh sách"
-                  className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center text-white"
-                >
-                  <X className="w-4 h-4" />
-                </button>
+                  ariaLabel="Đóng danh sách"
+                />
               </div>
               <div className="space-y-2 text-xs text-white">
                 <div className="flex items-center justify-between gap-2">

@@ -10,9 +10,10 @@ import {
   UserPlus,
   UserRound,
   Users,
-  X,
 } from 'lucide-react';
 import { Modal } from '@/src/components/ui/Modal';
+import { LiquidGlassSegmentedDock } from '@/src/components/ui/LiquidGlassSegmentedDock';
+import { LiquidGlassCloseButton } from '@/src/components/ui/LiquidGlassCloseButton';
 import { Avatar } from '@/src/components/ui/Avatar';
 import { GradientButton } from '@/src/components/ui/GradientButton';
 import {
@@ -309,44 +310,30 @@ export function NewConversationModal({
     <Modal open={open} onClose={onClose} title="Tìm tài khoản & Trò chuyện mới" darkSurface>
       <div className="space-y-4">
         {/* Mode tabs */}
-        <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl tami-glass-subtle">
-          <button
-            type="button"
-            onClick={() => setMode('direct')}
-            className={`min-h-[38px] rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors ${
-              mode === 'direct'
-                ? 'bg-[var(--tami-canvas-elevated)] text-[var(--tami-text-primary)] shadow-sm'
-                : 'text-[var(--tami-text-secondary)]'
-            }`}
-          >
-            <UserPlus strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5" />
-            <span>Nhắn 1–1</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setMode('group')}
-            className={`min-h-[38px] rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors ${
-              mode === 'group'
-                ? 'bg-[var(--tami-canvas-elevated)] text-[var(--tami-text-primary)] shadow-sm'
-                : 'text-[var(--tami-text-secondary)]'
-            }`}
-          >
-            <Users strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5" />
-            <span>Tạo nhóm</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setMode('invite')}
-            className={`min-h-[38px] rounded-xl text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors ${
-              mode === 'invite'
-                ? 'bg-[var(--tami-canvas-elevated)] text-[var(--tami-text-primary)] shadow-sm'
-                : 'text-[var(--tami-text-secondary)]'
-            }`}
-          >
-            <KeyRound strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5" />
-            <span>Mã mời</span>
-          </button>
-        </div>
+        <LiquidGlassSegmentedDock<'direct' | 'group' | 'invite'>
+          ariaLabel="Chế độ trò chuyện mới"
+          size="sm"
+          tone="dark"
+          value={mode}
+          onChange={setMode}
+          options={[
+            {
+              id: 'direct',
+              label: 'Nhắn 1–1',
+              icon: <UserPlus strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5" />,
+            },
+            {
+              id: 'group',
+              label: 'Tạo nhóm',
+              icon: <Users strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5" />,
+            },
+            {
+              id: 'invite',
+              label: 'Mã mời',
+              icon: <KeyRound strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5" />,
+            },
+          ]}
+        />
 
         {mode === 'invite' ? (
           <form onSubmit={handleJoinByInvite} className="space-y-3 py-1">
@@ -396,14 +383,13 @@ export function NewConversationModal({
             className="w-full min-h-[42px] pl-10 pr-9 rounded-xl tami-glass-subtle text-sm text-[var(--tami-text-primary)] placeholder:text-[var(--tami-text-muted)] focus:outline-none focus:ring-2 focus:ring-[#FF6500]"
           />
           {queryText && (
-            <button
-              type="button"
+            <LiquidGlassCloseButton
+              size="xs"
+              tone="dark"
               onClick={() => setQueryText('')}
-              aria-label="Xóa từ khóa"
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-lg text-[var(--tami-text-muted)] hover:text-[var(--tami-text-primary)]"
-            >
-              <X strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5" />
-            </button>
+              ariaLabel="Xóa từ khóa"
+              className="!absolute right-1.5 top-1/2 -translate-y-1/2"
+            />
           )}
         </form>
 

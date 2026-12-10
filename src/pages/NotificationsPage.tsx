@@ -16,6 +16,7 @@ import { GlassCard } from '@/src/components/ui/GlassCard';
 import { Avatar } from '@/src/components/ui/Avatar';
 import { EmptyState } from '@/src/components/ui/EmptyState';
 import { IOSToggleSwitch } from '@/src/components/ui/IOSToggleSwitch';
+import { LiquidGlassSegmentedDock } from '@/src/components/ui/LiquidGlassSegmentedDock';
 import { TAMI_ICON_STROKE } from '@/src/components/ui/TamiIcons';
 import { useAppState } from '@/src/context/AppStateContext';
 import { useLanguage } from '@/src/context/LanguageContext';
@@ -94,32 +95,21 @@ export function NotificationsPage() {
       </div>
 
       {/* Filter Tabs */}
-      <div className="inline-flex items-center gap-1 p-1 rounded-full tami-glass-subtle overflow-x-auto max-w-full">
-        {(
-          [
-            { id: 'all', label: dict.notifications.tabAll },
-            { id: 'unread', label: dict.notifications.tabUnread },
-            { id: 'interactions', label: dict.notifications.tabInteractions },
-            { id: 'system', label: dict.notifications.tabSystem },
-          ] as const
-        ).map((item) => {
-          const active = tab === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setTab(item.id)}
-              className={`min-h-[36px] px-4 rounded-full text-xs font-bold whitespace-nowrap transition-all ${
-                active
-                  ? 'bg-[var(--tami-canvas-elevated)] text-[var(--tami-text-primary)] border border-[var(--tami-glass-specular)] shadow-sm'
-                  : 'text-[var(--tami-text-secondary)] hover:text-[var(--tami-text-primary)]'
-              }`}
-            >
-              {item.label}
-            </button>
-          );
-        })}
-      </div>
+      <LiquidGlassSegmentedDock<NotificationTab>
+        ariaLabel="Lọc thông báo"
+        size="sm"
+        fullWidth={false}
+        equalWidth={false}
+        className="max-w-full overflow-x-auto no-scrollbar"
+        value={tab}
+        onChange={setTab}
+        options={[
+          { id: 'all', label: dict.notifications.tabAll },
+          { id: 'unread', label: dict.notifications.tabUnread },
+          { id: 'interactions', label: dict.notifications.tabInteractions },
+          { id: 'system', label: dict.notifications.tabSystem },
+        ]}
+      />
 
       {/* Notification List */}
       {filtered.length === 0 ? (

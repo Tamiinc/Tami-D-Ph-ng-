@@ -9,6 +9,7 @@ import { motion } from 'motion/react';
 import { GlassCard } from '@/src/components/ui/GlassCard';
 import { Avatar } from '@/src/components/ui/Avatar';
 import { EmptyState } from '@/src/components/ui/EmptyState';
+import { LiquidGlassSegmentedDock } from '@/src/components/ui/LiquidGlassSegmentedDock';
 import {
   SolidPhoneSvgIcon,
   SolidVideoSvgIcon,
@@ -132,30 +133,18 @@ export function CallsPage() {
             </p>
           </div>
 
-          <div className="inline-flex items-center gap-1 p-1 rounded-full tami-glass-subtle">
-            <button
-              type="button"
-              onClick={() => setFilterTab('all')}
-              className={`min-h-[34px] px-4 rounded-full text-xs font-bold transition-all ${
-                filterTab === 'all'
-                  ? 'tami-gradient text-white shadow-sm'
-                  : 'text-[var(--tami-text-secondary)] hover:text-[var(--tami-text-primary)]'
-              }`}
-            >
-              {dict.calls.filterAll} ({callHistory.length})
-            </button>
-            <button
-              type="button"
-              onClick={() => setFilterTab('missed')}
-              className={`min-h-[34px] px-4 rounded-full text-xs font-bold transition-all ${
-                filterTab === 'missed'
-                  ? 'tami-gradient text-white shadow-sm'
-                  : 'text-[var(--tami-text-secondary)] hover:text-[var(--tami-text-primary)]'
-              }`}
-            >
-              {dict.calls.filterMissed} ({missedCount})
-            </button>
-          </div>
+          <LiquidGlassSegmentedDock<CallFilterTab>
+            ariaLabel="Lọc lịch sử cuộc gọi"
+            size="sm"
+            fullWidth={false}
+            equalWidth={false}
+            value={filterTab}
+            onChange={setFilterTab}
+            options={[
+              { id: 'all', label: dict.calls.filterAll, badge: callHistory.length },
+              { id: 'missed', label: dict.calls.filterMissed, badge: missedCount },
+            ]}
+          />
         </div>
 
         <div className="relative">

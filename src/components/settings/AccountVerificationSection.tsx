@@ -19,9 +19,9 @@ import {
   ShieldAlert,
   Upload,
   UserCheck,
-  X,
 } from 'lucide-react';
 import { GlassCard } from '@/src/components/ui/GlassCard';
+import { LiquidGlassCloseButton } from '@/src/components/ui/LiquidGlassCloseButton';
 import { GradientButton } from '@/src/components/ui/GradientButton';
 import { TamiGradientSpinner } from '@/src/components/ui/TamiGradientSpinner';
 import { TAMI_ICON_STROKE, VerifiedGradientBadge } from '@/src/components/ui/TamiIcons';
@@ -1109,8 +1109,9 @@ export function AccountVerificationSection() {
                               ({formatFileSize(f.size)})
                             </span>
                           </a>
-                          <button
-                            type="button"
+                          <LiquidGlassCloseButton
+                            size="xs"
+                            accent="danger"
                             onClick={() => {
                               if (f.storagePath?.startsWith('cloudinary:')) {
                                 void deleteCloudinaryMediaAsset({
@@ -1121,11 +1122,8 @@ export function AccountVerificationSection() {
                               }
                               setEvidenceFiles((prev) => prev.filter((_, i) => i !== idx));
                             }}
-                            aria-label="Xóa tài liệu"
-                            className="p-1 text-[var(--tami-text-muted)] hover:text-red-400"
-                          >
-                            <X className="w-3.5 h-3.5" />
-                          </button>
+                            ariaLabel="Xóa tài liệu"
+                          />
                         </div>
                       ))}
                     </div>
@@ -1314,14 +1312,13 @@ export function AccountVerificationSection() {
               {scannerOpen && (
                 <div className="rounded-2xl overflow-hidden border border-[#FF6500]/40 bg-black relative">
                   <video ref={videoRef} playsInline muted className="w-full max-h-64 object-cover" />
-                  <button
-                    type="button"
+                  <LiquidGlassCloseButton
+                    size="sm"
+                    tone="dark"
                     onClick={stopCameraScanner}
-                    className="absolute top-2.5 right-2.5 px-3 py-1.5 rounded-xl bg-black/75 text-white text-xs font-bold inline-flex items-center gap-1"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                    <span>Đóng camera</span>
-                  </button>
+                    ariaLabel="Đóng camera"
+                    className="!absolute top-2.5 right-2.5"
+                  />
                 </div>
               )}
 
