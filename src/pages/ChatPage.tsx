@@ -883,10 +883,16 @@ function MessageMediaRenderer({
   }
 
   if (msg.mediaType === 'audio') {
+    const isVoiceClip = Boolean(
+      (msg.mediaName && (msg.mediaName.startsWith('voice-') || msg.mediaName.startsWith('voice-note-'))) ||
+        msg.mediaMimeType?.includes('webm') ||
+        msg.mediaMimeType?.includes('ogg')
+    );
     return (
       <div className="space-y-1.5 max-w-full">
         <TamiAudioPlayer
           variant="bubble"
+          isVoiceMessage={isVoiceClip}
           src={resolvedUrl}
           title={msg.mediaName}
           artist={senderLabel}
@@ -1231,12 +1237,23 @@ export function ChatPage() {
 
   // Voice Recorder state
   const [recordingState, setRecordingState] = useState<'idle' | 'recording' | 'preview'>('idle');
+  const [isRecordingPaused, setIsRecordingPaused] = useState(false);
   const [recordSeconds, setRecordSeconds] = useState(0);
+  const [liveVoiceWaveform, setLiveVoiceWaveform] = useState<number[]>([]);
   const [recordedBlob, setRecordedBlob] = useState<Blob | null>(null);
   const [recordedUrl, setRecordedUrl] = useState<string | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const recordChunksRef = useRef<Blob[]>([]);
   const recordStreamRef = useRef<MediaStream | null>(null);
+  const recordAudioCtxRef = useRef<AudioContext | null>(null);
+  const recordSampleTimerRef = useRef<number | null>(null);
+  const recordSecondsRef = useRef(0);
+  const isRecordingPausedRef = useRef(false);
+  const sendOnStopRef = useRef<{
+    conversationId: string;
+    durationSec: number;
+    replyTo: MessageReplyRef | null;
+  } | null>(null);
 
   // Active thread peer presence
   const [peerPresence, setPeerPresence] = useState<UserPresenceState>({
@@ -1592,18 +1609,42 @@ export function ChatPage() {
   }, [activeConversation?.id, activeConversation?.messages, isActiveBlocked]);
 
   useEffect(() => {
-    if (recordingState !== 'recording') return;
+    recordSecondsRef.current = recordSeconds;
+  }, [recordSeconds]);
+
+  useEffect(() => {
+    isRecordingPausedRef.current = isRecordingPaused;
+  }, [isRecordingPaused]);
+
+  useEffect(() => {
+    if (!viewerFile || !activeConversation) return;
+    const latest = activeConversation.messages.find((m) => m.id === viewerFile.msg.id);
+    if (latest?.isDeleted) {
+      setViewerFile(null);
+    }
+  }, [activeConversation, viewerFile]);
+
+  useEffect(() => {
+    if (recordingState !== 'recording' || isRecordingPaused) return;
     const timer = window.setInterval(() => {
       setRecordSeconds((s) => s + 1);
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [recordingState]);
+  }, [recordingState, isRecordingPaused]);
 
   const pendingAttachmentsRef = useRef<PendingAttachment[]>([]);
   pendingAttachmentsRef.current = pendingAttachments;
 
   useEffect(() => {
     return () => {
+      if (recordSampleTimerRef.current !== null) {
+        window.clearInterval(recordSampleTimerRef.current);
+        recordSampleTimerRef.current = null;
+      }
+      if (recordAudioCtxRef.current) {
+        void recordAudioCtxRef.current.close().catch(() => {});
+        recordAudioCtxRef.current = null;
+      }
       recordStreamRef.current?.getTracks().forEach((t) => t.stop());
       if (recordedUrl) URL.revokeObjectURL(recordedUrl);
     };
@@ -2043,7 +2084,6 @@ export function ChatPage() {
           ...(msg.previousFileVersions?.map((v) => v.mediaStoragePath) || []),
         ],
       });
-      pushToast(msg.mediaUrl ? 'Đã thu hồi tệp và xóa dữ liệu lưu trữ.' : 'Đã thu hồi tin nhắn.', 'success');
     } catch (err: any) {
       pushToast(err?.message || 'Không thể thu hồi tin nhắn/tệp này.', 'error');
     } finally {
@@ -2372,13 +2412,85 @@ export function ChatPage() {
     }
   };
 
+  const cleanupVoiceAnalyzer = () => {
+    if (recordSampleTimerRef.current !== null) {
+      window.clearInterval(recordSampleTimerRef.current);
+      recordSampleTimerRef.current = null;
+    }
+    if (recordAudioCtxRef.current) {
+      void recordAudioCtxRef.current.close().catch(() => {});
+      recordAudioCtxRef.current = null;
+    }
+  };
+
+  const uploadAndSendVoiceBlob = async (
+    blob: Blob,
+    targetConversationId: string,
+    durationSec: number,
+    replyTarget: MessageReplyRef | null
+  ) => {
+    const targetConv = conversations.find((c) => c.id === targetConversationId) || activeConversation;
+    if (!targetConv || !isAuthenticated || targetConv.id.startsWith('conv-')) {
+      pushToast('Vui lòng đăng nhập tài khoản thật để gửi tin nhắn thoại.', 'warning');
+      return;
+    }
+
+    setIsSending(true);
+    try {
+      const ext = blob.type.includes('mp4') ? 'm4a' : 'webm';
+      const voiceFile = new File([blob], `voice-${Date.now()}.${ext}`, {
+        type: blob.type || 'audio/webm',
+      });
+      const convKey = targetConv.e2eeEnabled
+        ? await getConversationE2EEKey(targetConv)
+        : null;
+
+      await auth.authStateReady();
+      const senderUid = auth.currentUser?.uid || currentUser.id;
+      const handle = startAttachmentUpload({
+        conversationId: targetConv.id,
+        senderId: senderUid,
+        file: voiceFile,
+        e2eeKey: convKey,
+      });
+      const uploaded = await handle.promise;
+      await sendChatMessage(targetConv.id, '', {
+        mediaUrl: uploaded.url,
+        mediaStoragePath: uploaded.storagePath,
+        mediaAssetId: uploaded.assetId || undefined,
+        mediaName: uploaded.name,
+        mediaSize: uploaded.size,
+        mediaMimeType: uploaded.mimeType,
+        mediaType: 'audio',
+        mediaIv: uploaded.mediaIv,
+        audioDuration: Math.max(1, durationSec),
+        isEncrypted: Boolean(uploaded.mediaIv),
+        replyTo: replyTarget || undefined,
+      });
+      setReplyTo(null);
+    } catch (err: any) {
+      pushToast(err?.message || 'Không thể gửi tin nhắn thoại.', 'error');
+    } finally {
+      setIsSending(false);
+    }
+  };
+
   const startVoiceRecording = async () => {
     if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
       pushToast('Trình duyệt không hỗ trợ ghi âm giọng nói.', 'error');
       return;
     }
+    if (
+      activeConversation?.isGroup &&
+      !isGroupAdmin &&
+      activeConversation.permissions?.allowVoice === false
+    ) {
+      pushToast('Nhóm đã tắt quyền gửi tin nhắn thoại.', 'warning');
+      return;
+    }
 
     try {
+      cleanupVoiceAnalyzer();
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       recordStreamRef.current = stream;
       const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
@@ -2389,29 +2501,87 @@ export function ChatPage() {
       const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
       recordChunksRef.current = [];
       mediaRecorderRef.current = recorder;
+      sendOnStopRef.current = null;
+
+      const AudioCtx =
+        window.AudioContext ||
+        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (AudioCtx) {
+        try {
+          const ctx = new AudioCtx();
+          recordAudioCtxRef.current = ctx;
+          const source = ctx.createMediaStreamSource(stream);
+          const analyser = ctx.createAnalyser();
+          analyser.fftSize = 64;
+          analyser.smoothingTimeConstant = 0.65;
+          source.connect(analyser);
+          const dataArr = new Uint8Array(analyser.frequencyBinCount);
+          recordSampleTimerRef.current = window.setInterval(() => {
+            if (isRecordingPausedRef.current) return;
+            analyser.getByteTimeDomainData(dataArr);
+            let sumSq = 0;
+            for (let i = 0; i < dataArr.length; i++) {
+              const norm = (dataArr[i] - 128) / 128;
+              sumSq += norm * norm;
+            }
+            const rms = Math.sqrt(sumSq / Math.max(1, dataArr.length));
+            const scaled = Math.max(0.16, Math.min(1, rms * 4.2));
+            setLiveVoiceWaveform((prev) => [...prev.slice(-43), Number(scaled.toFixed(2))]);
+          }, 75);
+        } catch {
+          // Fallback animated baseline if AudioContext initialization is blocked
+        }
+      }
 
       recorder.ondataavailable = (ev) => {
         if (ev.data.size > 0) recordChunksRef.current.push(ev.data);
       };
 
       recorder.onstop = () => {
+        cleanupVoiceAnalyzer();
         const blob = new Blob(recordChunksRef.current, {
           type: recorder.mimeType || 'audio/webm',
         });
-        setRecordedBlob(blob);
-        setRecordedUrl(URL.createObjectURL(blob));
-        setRecordingState('preview');
         stream.getTracks().forEach((t) => t.stop());
         recordStreamRef.current = null;
+
+        const immediateSend = sendOnStopRef.current;
+        sendOnStopRef.current = null;
+        if (immediateSend) {
+          setRecordedBlob(null);
+          if (recordedUrl) URL.revokeObjectURL(recordedUrl);
+          setRecordedUrl(null);
+          setRecordSeconds(0);
+          recordSecondsRef.current = 0;
+          setIsRecordingPaused(false);
+          setLiveVoiceWaveform([]);
+          setRecordingState('idle');
+          void uploadAndSendVoiceBlob(
+            blob,
+            immediateSend.conversationId,
+            immediateSend.durationSec,
+            immediateSend.replyTo
+          );
+          return;
+        }
+
+        setRecordedBlob(blob);
+        setRecordedUrl(URL.createObjectURL(blob));
+        setIsRecordingPaused(false);
+        setRecordingState('preview');
       };
 
       setRecordSeconds(0);
+      recordSecondsRef.current = 0;
+      setIsRecordingPaused(false);
+      isRecordingPausedRef.current = false;
+      setLiveVoiceWaveform([0.22]);
       setRecordedBlob(null);
       if (recordedUrl) {
         URL.revokeObjectURL(recordedUrl);
         setRecordedUrl(null);
       }
-      recorder.start(250);
+      recorder.start(200);
       setRecordingState('recording');
     } catch (err: any) {
       const msg =
@@ -2422,13 +2592,25 @@ export function ChatPage() {
     }
   };
 
-  const stopVoiceRecording = () => {
-    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
-      mediaRecorderRef.current.stop();
+  const togglePauseVoiceRecording = () => {
+    const recorder = mediaRecorderRef.current;
+    if (!recorder || recorder.state === 'inactive') return;
+    try {
+      if (recorder.state === 'recording' && typeof recorder.pause === 'function') {
+        recorder.pause();
+        setIsRecordingPaused(true);
+      } else if (recorder.state === 'paused' && typeof recorder.resume === 'function') {
+        recorder.resume();
+        setIsRecordingPaused(false);
+      }
+    } catch {
+      // Ignore unsupported pause/resume browser error
     }
   };
 
   const cancelVoiceRecording = () => {
+    sendOnStopRef.current = null;
+    cleanupVoiceAnalyzer();
     if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
       mediaRecorderRef.current.onstop = null;
       mediaRecorderRef.current.stop();
@@ -2439,55 +2621,38 @@ export function ChatPage() {
     setRecordedBlob(null);
     setRecordedUrl(null);
     setRecordSeconds(0);
+    recordSecondsRef.current = 0;
+    setIsRecordingPaused(false);
+    setLiveVoiceWaveform([]);
     setRecordingState('idle');
   };
 
   const sendVoiceMessage = async () => {
-    if (!activeConversation || !recordedBlob) return;
+    if (!activeConversation) return;
     if (!isAuthenticated || activeConversation.id.startsWith('conv-')) {
       pushToast('Vui lòng đăng nhập tài khoản thật để gửi tin nhắn thoại.', 'warning');
       return;
     }
 
-    setIsSending(true);
-    try {
-      const ext = recordedBlob.type.includes('mp4') ? 'm4a' : 'webm';
-      const voiceFile = new File([recordedBlob], `voice-${Date.now()}.${ext}`, {
-        type: recordedBlob.type || 'audio/webm',
-      });
-      const convKey = activeConversation.e2eeEnabled
-        ? await getConversationE2EEKey(activeConversation)
-        : null;
-
-      await auth.authStateReady();
-      const senderUid = auth.currentUser?.uid || currentUser.id;
-      const handle = startAttachmentUpload({
+    const durationSec = Math.max(1, recordSecondsRef.current);
+    if (
+      recordingState === 'recording' &&
+      mediaRecorderRef.current &&
+      mediaRecorderRef.current.state !== 'inactive'
+    ) {
+      sendOnStopRef.current = {
         conversationId: activeConversation.id,
-        senderId: senderUid,
-        file: voiceFile,
-        e2eeKey: convKey,
-      });
-      const uploaded = await handle.promise;
-      await sendChatMessage(activeConversation.id, '', {
-        mediaUrl: uploaded.url,
-        mediaStoragePath: uploaded.storagePath,
-        mediaAssetId: uploaded.assetId || undefined,
-        mediaName: uploaded.name,
-        mediaSize: uploaded.size,
-        mediaMimeType: uploaded.mimeType,
-        mediaType: 'audio',
-        mediaIv: uploaded.mediaIv,
-        audioDuration: recordSeconds,
-        isEncrypted: Boolean(uploaded.mediaIv),
-        replyTo: replyTo || undefined,
-      });
-      cancelVoiceRecording();
-      setReplyTo(null);
-    } catch (err: any) {
-      pushToast(err?.message || 'Không thể gửi tin nhắn thoại.', 'error');
-    } finally {
-      setIsSending(false);
+        durationSec,
+        replyTo,
+      };
+      mediaRecorderRef.current.stop();
+      return;
     }
+
+    if (!recordedBlob) return;
+    const blobToSend = recordedBlob;
+    cancelVoiceRecording();
+    await uploadAndSendVoiceBlob(blobToSend, activeConversation.id, durationSec, replyTo);
   };
 
   const handleSendSticker = async (stickerId: string) => {
@@ -3457,14 +3622,46 @@ export function ChatPage() {
                       );
                     }
 
+                    if (msg.isDeleted) {
+                      const recallActorUid = msg.deletedBy || msg.senderId;
+                      const resolvedActor = resolveParticipantName(recallActorUid);
+                      const recallActorName =
+                        recallActorUid === currentUser.id
+                          ? currentUser.name || 'Bạn'
+                          : resolvedActor.name !== 'Thành viên'
+                            ? resolvedActor.name
+                            : recallActorUid === msg.senderId && msg.senderName
+                              ? resolveDisplayName(recallActorUid, msg.senderName)
+                              : resolvedActor.name;
+
+                      return (
+                        <React.Fragment key={msg.id}>
+                          {dateDividerNode}
+                          <div
+                            id={`msg-${msg.id}`}
+                            data-recalled-message="true"
+                            className="flex justify-center py-1.5 px-4 select-none"
+                          >
+                            <span className="text-[12px] text-[#8E96A8] text-center leading-snug">
+                              {`${recallActorName} đã thu hồi tin nhắn`}
+                            </span>
+                          </div>
+                        </React.Fragment>
+                      );
+                    }
+
                     const isSameSenderAsPrev = Boolean(
                       prevMsg &&
                         !prevMsg.isSystemNotice &&
+                        !prevMsg.isDeleted &&
                         prevMsg.senderId === msg.senderId &&
                         !showDateDivider
                     );
                     const isSameSenderAsNext = Boolean(
-                      nextMsg && !nextMsg.isSystemNotice && nextMsg.senderId === msg.senderId
+                      nextMsg &&
+                        !nextMsg.isSystemNotice &&
+                        !nextMsg.isDeleted &&
+                        nextMsg.senderId === msg.senderId
                     );
                     const hasTimeGapAfter = Boolean(
                       nextMsg &&
@@ -3591,7 +3788,9 @@ export function ChatPage() {
                                     ? ''
                                     : `${bubbleRadiusClass} ${
                                         msg.mediaUrl && !msg.content && !msg.replyTo && !msg.poll
-                                          ? 'p-1.5'
+                                          ? msg.mediaType === 'audio'
+                                            ? 'px-3.5 py-2.5'
+                                            : 'p-1.5'
                                           : 'px-3.5 py-2'
                                       } text-[14px] leading-snug space-y-1.5 backdrop-blur-md max-w-full min-w-0 ${
                                         msg.isOwn
@@ -4369,29 +4568,72 @@ export function ChatPage() {
                           onClick={cancelVoiceRecording}
                           aria-label="Hủy ghi âm"
                           title="Hủy ghi âm"
-                          className="p-2 bg-transparent border-0 rounded-none shrink-0 flex items-center justify-center text-[#9CA3AF] hover:text-red-400 transition-transform active:scale-90"
+                          className="min-w-[44px] min-h-[44px] p-2 bg-transparent border-0 rounded-none shrink-0 flex items-center justify-center text-[#FF3B30] hover:text-[#FF5B52] transition-transform active:scale-90"
                         >
-                          <X strokeWidth={TAMI_ICON_STROKE} className="w-5 h-5" />
+                          <Trash2 strokeWidth={TAMI_ICON_STROKE} className="w-[21px] h-[21px]" />
                         </button>
-                        <div className="flex-1 min-w-0 h-11 px-4 rounded-[24px] bg-white/[0.08] border border-white/10 backdrop-blur-md flex items-center justify-between gap-3 shadow-sm">
-                          <div className="flex items-center gap-2 min-w-0">
-                            <span className="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse shrink-0" />
-                            <span className="text-xs font-semibold text-[#F4F6FB] truncate">
-                              Đang ghi âm thoại...
-                            </span>
+
+                        <div className="flex-1 min-w-0 h-11 px-1.5 rounded-full bg-white/[0.08] border border-white/[0.12] backdrop-blur-xl flex items-center gap-2.5 shadow-sm">
+                          <button
+                            type="button"
+                            onClick={togglePauseVoiceRecording}
+                            aria-label={isRecordingPaused ? 'Tiếp tục ghi âm' : 'Tạm dừng ghi âm'}
+                            title={isRecordingPaused ? 'Tiếp tục ghi âm' : 'Tạm dừng ghi âm'}
+                            className="w-8 h-8 rounded-full bg-white text-[#0E111A] hover:bg-white/90 flex items-center justify-center shrink-0 shadow-sm transition-transform active:scale-90"
+                          >
+                            {isRecordingPaused ? (
+                              <Play strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5 fill-current ml-0.5" />
+                            ) : (
+                              <Pause strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5 fill-current" />
+                            )}
+                          </button>
+
+                          <div
+                            aria-hidden="true"
+                            className="flex-1 min-w-0 h-7 flex items-center justify-end gap-[2.5px] overflow-hidden"
+                          >
+                            {liveVoiceWaveform.map((amp, idx) => (
+                              <span
+                                key={idx}
+                                style={{ height: `${Math.max(4, Math.round(amp * 24))}px` }}
+                                className={`w-[2.5px] rounded-full shrink-0 transition-[height] duration-75 ${
+                                  isRecordingPaused ? 'bg-white/45' : 'bg-white/95'
+                                }`}
+                              />
+                            ))}
                           </div>
-                          <span className="text-xs font-mono font-bold tabular-nums text-red-400 shrink-0">
+
+                          <span className="text-[13px] font-semibold tabular-nums text-[#F4F6FB] pr-2.5 shrink-0">
                             {formatSec(recordSeconds)}
                           </span>
                         </div>
+
                         <button
                           type="button"
-                          onClick={stopVoiceRecording}
-                          aria-label="Dừng ghi âm"
-                          title="Dừng ghi âm"
-                          className="p-2 bg-transparent border-0 rounded-none shrink-0 flex items-center justify-center active:scale-90 text-red-500 hover:text-red-400 transition-transform"
+                          disabled={isSending}
+                          onClick={() => void sendVoiceMessage()}
+                          aria-label="Gửi tin nhắn thoại"
+                          title="Gửi tin nhắn thoại"
+                          className="w-10 h-10 rounded-full bg-[#248BF5] hover:bg-[#389BFF] text-white shrink-0 flex items-center justify-center shadow-[0_4px_14px_rgba(36,139,245,0.4)] transition-transform active:scale-90 disabled:opacity-45"
                         >
-                          <Square strokeWidth={TAMI_ICON_STROKE} className="w-5 h-5 fill-current" />
+                          {isSending ? (
+                            <TamiGradientSpinner size={18} />
+                          ) : (
+                            <svg
+                              viewBox="0 0 24 24"
+                              width="18"
+                              height="18"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="2.2"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              aria-hidden="true"
+                            >
+                              <path d="m22 2-7 20-4-9-9-4Z" />
+                              <path d="M22 2 11 13" />
+                            </svg>
+                          )}
                         </button>
                       </>
                     ) : (
@@ -4401,37 +4643,40 @@ export function ChatPage() {
                           onClick={cancelVoiceRecording}
                           aria-label="Xóa bản ghi"
                           title="Xóa bản ghi"
-                          className="p-2 bg-transparent border-0 rounded-none shrink-0 flex items-center justify-center text-[#9CA3AF] hover:text-red-400 transition-transform active:scale-90"
+                          className="min-w-[44px] min-h-[44px] p-2 bg-transparent border-0 rounded-none shrink-0 flex items-center justify-center text-[#FF3B30] hover:text-[#FF5B52] transition-transform active:scale-90"
                         >
-                          <Trash2 strokeWidth={TAMI_ICON_STROKE} className="w-5 h-5" />
+                          <Trash2 strokeWidth={TAMI_ICON_STROKE} className="w-[21px] h-[21px]" />
                         </button>
-                        <div className="flex-1 min-w-0 h-11 px-3 rounded-[24px] bg-white/[0.08] border border-white/10 backdrop-blur-md flex items-center shadow-sm">
-                          {recordedUrl && <audio src={recordedUrl} controls className="w-full h-8" />}
+
+                        <div className="flex-1 min-w-0 h-11 px-3 rounded-full bg-white/[0.08] border border-white/[0.12] backdrop-blur-xl flex items-center shadow-sm">
+                          {recordedUrl && (
+                            <div className="w-full">
+                              <TamiAudioPlayer
+                                variant="bubble"
+                                isVoiceMessage
+                                src={recordedUrl}
+                                title="voice-preview"
+                                initialDurationSec={recordSeconds}
+                              />
+                            </div>
+                          )}
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => void startVoiceRecording()}
-                          aria-label="Ghi lại"
-                          title="Ghi lại"
-                          className="p-2 bg-transparent border-0 rounded-none shrink-0 flex items-center justify-center text-[#B8BFD0] hover:text-white transition-transform active:scale-90"
-                        >
-                          <RotateCcw strokeWidth={TAMI_ICON_STROKE} className="w-5 h-5" />
-                        </button>
+
                         <button
                           type="button"
                           disabled={isSending}
                           onClick={() => void sendVoiceMessage()}
                           aria-label="Gửi tin nhắn thoại"
                           title="Gửi tin nhắn thoại"
-                          className="p-2 bg-transparent border-0 rounded-none shrink-0 flex items-center justify-center active:scale-90 text-[#FF6500] hover:text-[#FFB300] transition-transform disabled:opacity-40"
+                          className="w-10 h-10 rounded-full bg-[#248BF5] hover:bg-[#389BFF] text-white shrink-0 flex items-center justify-center shadow-[0_4px_14px_rgba(36,139,245,0.4)] transition-transform active:scale-90 disabled:opacity-45"
                         >
                           {isSending ? (
                             <TamiGradientSpinner size={18} />
                           ) : (
                             <svg
                               viewBox="0 0 24 24"
-                              width="21"
-                              height="21"
+                              width="18"
+                              height="18"
                               fill="none"
                               stroke="currentColor"
                               strokeWidth="2.2"

@@ -1043,16 +1043,20 @@ export async function editFirestoreMessage(
 export async function recallAuthorizedMessagesInConversation(params: {
   conversationId: string;
   currentUserId: string;
+  actorName?: string;
   isGroup: boolean;
   isModerator: boolean;
   messages: ChatMessage[];
 }): Promise<{ recalledCount: number; skippedCount: number }> {
-  const { conversationId, currentUserId, isGroup, isModerator, messages } = params;
+  const { conversationId, currentUserId, actorName, isGroup, isModerator, messages } = params;
   if (!conversationId || conversationId.startsWith('conv-')) {
     return { recalledCount: 0, skippedCount: 0 };
   }
   await auth.authStateReady();
   const uid = auth.currentUser?.uid || currentUserId;
+  const resolvedActorName =
+    actorName?.trim() || auth.currentUser?.displayName?.trim() || 'Thành viên';
+  const recallNotice = `${resolvedActorName} đã thu hồi tin nhắn`;
   const targets = messages.filter(
     (m) =>
       !m.isDeleted &&
@@ -1069,7 +1073,7 @@ export async function recallAuthorizedMessagesInConversation(params: {
         isDeleted: true,
         deletedBy: uid,
         deletedAtMs: nowMs,
-        content: 'Tin nhắn đã được thu hồi',
+        content: recallNotice,
         mediaUrl: null,
         mediaStoragePath: null,
       });
@@ -1081,7 +1085,7 @@ export async function recallAuthorizedMessagesInConversation(params: {
   if (recalledCount > 0) {
     try {
       await updateDoc(doc(db, CONVERSATIONS_COLLECTION, conversationId), {
-        lastMessage: 'Tin nhắn đã được thu hồi',
+        lastMessage: recallNotice,
         updatedAtMs: nowMs,
         updatedAt: serverTimestamp(),
       });

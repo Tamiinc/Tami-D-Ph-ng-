@@ -1105,6 +1105,12 @@ export function InternalFileViewer({
               mimeType={msg.mediaMimeType}
               fileSize={msg.mediaSize}
               initialDurationSec={msg.audioDuration || msg.mediaDuration || 0}
+              isVoiceMessage={Boolean(
+                (msg.mediaName &&
+                  (msg.mediaName.startsWith('voice-') || msg.mediaName.startsWith('voice-note-'))) ||
+                  msg.mediaMimeType?.includes('webm') ||
+                  msg.mediaMimeType?.includes('ogg')
+              )}
               autoPlay
               variant="viewer"
               onRetrySource={() => setReloadCount((c) => c + 1)}

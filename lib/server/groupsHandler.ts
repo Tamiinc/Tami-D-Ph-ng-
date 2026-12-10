@@ -1594,10 +1594,7 @@ export async function handleGroupsRequest(req: {
           deletedBy: user.uid,
           deletedByRole: callerRole,
           deletedAtMs: Date.now(),
-          content:
-            isSender || callerRole === 'member'
-              ? '[Tin nhắn đã được thu hồi]'
-              : '[Tin nhắn đã bị quản trị viên gỡ bỏ]',
+          content: `${actorName || 'Thành viên'} đã thu hồi tin nhắn`,
         },
         bearerToken,
         ['isDeleted', 'deletedBy', 'deletedByRole', 'deletedAtMs', 'content']

@@ -2881,6 +2881,7 @@ export function AppStateProvider({ children }: { children: React.ReactNode }) {
     const { recalledCount, skippedCount } = await recallAuthorizedMessagesInConversation({
       conversationId,
       currentUserId: uid,
+      actorName: currentUser.name,
       isGroup: Boolean(conv.isGroup),
       isModerator: isMod,
       messages: conv.messages || [],

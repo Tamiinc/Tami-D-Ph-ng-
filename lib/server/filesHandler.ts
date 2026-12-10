@@ -1085,10 +1085,18 @@ export async function handleFilesRequest(
       }
 
       const nowMs = Date.now();
-      const deletedLabel =
-        isSender || !conv.isGroup
-          ? '[Tệp / tin nhắn đã được thu hồi]'
-          : '[Tệp / tin nhắn đã bị quản trị viên gỡ bỏ]';
+      const actorNameFromDetails =
+        typeof conv.participantDetails?.[user.uid]?.name === 'string'
+          ? conv.participantDetails[user.uid].name.trim()
+          : '';
+      const actorNameFallback =
+        isSender && typeof msg.senderName === 'string' ? msg.senderName.trim() : '';
+      const actorName =
+        actorNameFromDetails ||
+        actorNameFallback ||
+        (typeof user.name === 'string' && user.name.trim()) ||
+        'Thành viên';
+      const deletedLabel = `${actorName} đã thu hồi tin nhắn`;
 
       const pathsToDelete = new Set<string>();
       if (typeof msg.mediaStoragePath === 'string' && msg.mediaStoragePath) {
@@ -1134,10 +1142,14 @@ export async function handleFilesRequest(
         });
       }
 
-      if (
-        conv.lastMessage &&
-        (conv.lastMessage === msg.content || conv.lastMessageAt === msg.createdAtMs)
-      ) {
+      const isLatestPreviewMatch =
+        Boolean(conv.lastMessage) &&
+        (conv.lastMessage === msg.content ||
+          conv.lastMessageAt === msg.createdAt ||
+          (typeof msg.createdAtMs === 'number' &&
+            typeof conv.updatedAtMs === 'number' &&
+            Math.abs(conv.updatedAtMs - msg.createdAtMs) < 3000));
+      if (isLatestPreviewMatch) {
         try {
           await firestoreSetDoc(
             `conversations/${conversationId}`,
