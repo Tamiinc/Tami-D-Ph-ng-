@@ -6,7 +6,7 @@ export const MAINTENANCE_START_MS = Date.parse(MAINTENANCE_START_ISO);
 export const MAINTENANCE_END_MS = Date.parse(MAINTENANCE_END_ISO);
 
 export const MAINTENANCE_IMAGE_URL =
-  '/assets/aistudio/file_00000000aa10821187b2767563535b45_dd74c831.png' as const;
+  '/assets/aistudio/file_00000000611c82118564824df5a0f6dd_72c673f0.png' as const;
 
 export interface MaintenanceStatusSnapshot {
   ok: true;
