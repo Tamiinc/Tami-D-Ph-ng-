@@ -154,6 +154,7 @@ service cloud.firestore {
                     && (!('location' in request.resource.data) || request.resource.data.location == null || (request.resource.data.location is string && request.resource.data.location.size() <= 100))
                     && (!('roleLabel' in request.resource.data) || request.resource.data.roleLabel == 'Thành viên')
                     && (!('allowEmailSearch' in request.resource.data) || request.resource.data.allowEmailSearch is bool)
+                    && (!('protectProfileMedia' in request.resource.data) || request.resource.data.protectProfileMedia is bool)
                     && (!('showLastSeen' in request.resource.data) || request.resource.data.showLastSeen is bool)
                     && (!('presencePrivacy' in request.resource.data) || request.resource.data.presencePrivacy in ['everyone', 'followers', 'nobody'])
                     && (!('phone' in request.resource.data) || request.resource.data.phone == null || (request.resource.data.phone is string && request.resource.data.phone.size() <= 30))
@@ -189,7 +190,8 @@ service cloud.firestore {
                       'businessAdmins', 'businessAdminUids',
                       'avatarUrl', 'coverUrl', 'avatarStoragePath', 'coverStoragePath',
                       'joinedAt', 'postsCount', 'followersCount', 'followingCount',
-                      'showLastSeen', 'presencePrivacy', 'allowEmailSearch', 'searchName', 'searchUsername',
+                      'showLastSeen', 'presencePrivacy', 'allowEmailSearch', 'protectProfileMedia',
+                      'searchName', 'searchUsername',
                       'verificationStatus', 'verificationType', 'verifiedAtMs', 'businessLegalName',
                       'verificationTokenJti', 'verificationRequestId',
                       'account_id', 'account_status', 'email_verified',
@@ -220,6 +222,7 @@ service cloud.firestore {
                       && (!('businessAdmins' in request.resource.data) || request.resource.data.businessAdmins == null || (request.resource.data.businessAdmins is list && request.resource.data.businessAdmins.size() <= 20))
                       && (!('businessAdminUids' in request.resource.data) || request.resource.data.businessAdminUids == null || (request.resource.data.businessAdminUids is list && request.resource.data.businessAdminUids.size() <= 20))
                       && (!('allowEmailSearch' in request.resource.data) || request.resource.data.allowEmailSearch == null || request.resource.data.allowEmailSearch is bool)
+                      && (!('protectProfileMedia' in request.resource.data) || request.resource.data.protectProfileMedia == null || request.resource.data.protectProfileMedia is bool)
                       && (!('showLastSeen' in request.resource.data) || request.resource.data.showLastSeen == null || request.resource.data.showLastSeen is bool)
                       && (!('presencePrivacy' in request.resource.data) || request.resource.data.presencePrivacy in ['everyone', 'followers', 'nobody'])
                       && (!('phone' in request.resource.data) || request.resource.data.phone == null || (request.resource.data.phone is string && request.resource.data.phone.size() <= 30))
@@ -232,7 +235,8 @@ service cloud.firestore {
                         'businessAdmins', 'businessAdminUids',
                         'avatarUrl', 'coverUrl', 'avatarStoragePath', 'coverStoragePath',
                         'joinedAt', 'postsCount', 'followersCount', 'followingCount',
-                        'showLastSeen', 'presencePrivacy', 'allowEmailSearch', 'searchName', 'searchUsername',
+                        'showLastSeen', 'presencePrivacy', 'allowEmailSearch', 'protectProfileMedia',
+                        'searchName', 'searchUsername',
                         'verificationStatus', 'verificationType', 'verifiedAtMs', 'businessLegalName',
                         'verificationTokenJti', 'verificationRequestId',
                         'account_id', 'account_status', 'deactivated_at',
@@ -358,6 +362,7 @@ service cloud.firestore {
                     && !('verifiedAtMs' in request.resource.data)
                     && (!('searchTokens' in request.resource.data) || (request.resource.data.searchTokens is list && request.resource.data.searchTokens.size() <= 80))
                     && (!('allowEmailSearch' in request.resource.data) || request.resource.data.allowEmailSearch is bool)
+                    && (!('protectProfileMedia' in request.resource.data) || request.resource.data.protectProfileMedia is bool)
                     && (!('presencePrivacy' in request.resource.data) || request.resource.data.presencePrivacy in ['everyone', 'followers', 'nobody'])
                     && (!('publicPhone' in request.resource.data) || request.resource.data.publicPhone == null || (request.resource.data.publicPhone is string && request.resource.data.publicPhone.size() <= 30))
                     && (!('showPhoneTo' in request.resource.data) || request.resource.data.showPhoneTo in ['everyone', 'followers', 'nobody'])
@@ -370,7 +375,7 @@ service cloud.firestore {
                       'businessAdmins', 'businessAdminUids',
                       'avatarUrl', 'coverUrl', 'joinedAt',
                       'postsCount', 'followersCount', 'followingCount',
-                      'showLastSeen', 'presencePrivacy', 'allowEmailSearch', 'searchableEmail',
+                      'showLastSeen', 'presencePrivacy', 'allowEmailSearch', 'protectProfileMedia', 'searchableEmail',
                       'searchName', 'searchUsername', 'searchTokens',
                       'verificationStatus', 'verificationType', 'verifiedAtMs', 'businessLegalName',
                       'verificationTokenJti', 'verificationRequestId', 'account_status',
@@ -400,6 +405,7 @@ service cloud.firestore {
                       && request.resource.data.get('followingCount', 0) == resource.data.get('followingCount', 0)
                       && (!('searchTokens' in request.resource.data) || (request.resource.data.searchTokens is list && request.resource.data.searchTokens.size() <= 80))
                       && (!('allowEmailSearch' in request.resource.data) || request.resource.data.allowEmailSearch is bool)
+                      && (!('protectProfileMedia' in request.resource.data) || request.resource.data.protectProfileMedia is bool)
                       && (!('presencePrivacy' in request.resource.data) || request.resource.data.presencePrivacy in ['everyone', 'followers', 'nobody'])
                       && (!('publicPhone' in request.resource.data) || request.resource.data.publicPhone == null || (request.resource.data.publicPhone is string && request.resource.data.publicPhone.size() <= 30))
                       && (!('showPhoneTo' in request.resource.data) || request.resource.data.showPhoneTo in ['everyone', 'followers', 'nobody'])
@@ -417,7 +423,7 @@ service cloud.firestore {
                         'businessAdmins', 'businessAdminUids',
                         'avatarUrl', 'coverUrl', 'joinedAt',
                         'postsCount', 'followersCount', 'followingCount',
-                        'showLastSeen', 'presencePrivacy', 'allowEmailSearch', 'searchableEmail',
+                        'showLastSeen', 'presencePrivacy', 'allowEmailSearch', 'protectProfileMedia', 'searchableEmail',
                         'searchName', 'searchUsername', 'searchTokens',
                         'verificationStatus', 'verificationType', 'verifiedAtMs', 'businessLegalName',
                         'verificationTokenJti', 'verificationRequestId', 'account_status', 'updatedAtMs',

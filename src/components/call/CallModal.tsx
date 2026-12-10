@@ -11,13 +11,10 @@ import {
   Minimize2,
   Monitor,
   MoreHorizontal,
-  Phone,
-  PhoneIncoming,
   RefreshCw,
   Sparkles,
   Speaker,
   Users,
-  Video,
   VideoOff,
   Volume1,
   Volume2,
@@ -33,6 +30,7 @@ import {
 } from 'livekit-client';
 import { Avatar } from '@/src/components/ui/Avatar';
 import { IOSToggleSwitch } from '@/src/components/ui/IOSToggleSwitch';
+import { SolidPhoneSvgIcon, SolidVideoSvgIcon } from '@/src/components/ui/TamiIcons';
 import {
   CALL_RING_TIMEOUT_MS,
   checkServerCallAvailability,
@@ -1985,7 +1983,7 @@ export function CallModal({ call, onClose, diagnosticOverride }: CallModalProps)
                 title={dict.calls.camBtn}
                 className="w-12 h-12 rounded-full bg-black/25 hover:bg-black/40 backdrop-blur-md border border-white/25 flex items-center justify-center text-white shrink-0"
               >
-                <Video className="w-6 h-6" />
+                <SolidVideoSvgIcon size={24} className="w-6 h-6" />
               </CallPressButton>
             )}
           </div>
@@ -2204,7 +2202,7 @@ export function CallModal({ call, onClose, diagnosticOverride }: CallModalProps)
                   aria-label={dict.calls.acceptBtn}
                   className="w-[72px] h-[72px] sm:w-20 sm:h-20 rounded-full bg-[#22C55E] hover:bg-[#16A34A] text-white flex items-center justify-center"
                 >
-                  <PhoneIncoming className="w-8 h-8 sm:w-9 sm:h-9" />
+                  <SolidPhoneSvgIcon size={34} className="w-8 h-8 sm:w-9 sm:h-9" />
                 </CallPressButton>
                 <span className="text-xs sm:text-sm font-semibold text-white drop-shadow-sm">
                   {dict.calls.acceptBtn}
@@ -2221,7 +2219,7 @@ export function CallModal({ call, onClose, diagnosticOverride }: CallModalProps)
                 }}
                 className="min-h-[52px] px-7 rounded-full bg-white text-[#B91C1C] font-bold text-sm inline-flex items-center gap-2.5 hover:brightness-95"
               >
-                <Phone className="w-5 h-5" />
+                <SolidPhoneSvgIcon size={20} className="w-5 h-5" />
                 <span>{dict.calls.callBack}</span>
               </CallPressButton>
               <CallPressButton
@@ -2303,7 +2301,7 @@ export function CallModal({ call, onClose, diagnosticOverride }: CallModalProps)
                   {camOff ? (
                     <VideoOff className="w-7 h-7 sm:w-8 sm:h-8" />
                   ) : (
-                    <Video className="w-7 h-7 sm:w-8 sm:h-8" />
+                    <SolidVideoSvgIcon size={30} className="w-7 h-7 sm:w-8 sm:h-8" />
                   )}
                 </CallPressButton>
                 <span className="text-[11px] sm:text-xs font-semibold text-white whitespace-nowrap drop-shadow-sm">

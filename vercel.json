@@ -37,6 +37,10 @@
       "destination": "/api/system?endpoint=ip-location"
     },
     {
+      "source": "/api/maintenance",
+      "destination": "/api/system?endpoint=maintenance"
+    },
+    {
       "source": "/api/journals",
       "destination": "/api/profile-content?section=journals"
     },

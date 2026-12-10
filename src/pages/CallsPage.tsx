@@ -1,18 +1,20 @@
 import React, { useMemo, useState } from 'react';
 import {
-  Phone,
-  PhoneCall,
   PhoneIncoming,
   PhoneMissed,
   PhoneOutgoing,
   Search,
-  Video,
 } from 'lucide-react';
 import { motion } from 'motion/react';
 import { GlassCard } from '@/src/components/ui/GlassCard';
 import { Avatar } from '@/src/components/ui/Avatar';
 import { EmptyState } from '@/src/components/ui/EmptyState';
-import { TAMI_ICON_STROKE, VerifiedGradientBadge } from '@/src/components/ui/TamiIcons';
+import {
+  SolidPhoneSvgIcon,
+  SolidVideoSvgIcon,
+  TAMI_ICON_STROKE,
+  VerifiedGradientBadge,
+} from '@/src/components/ui/TamiIcons';
 import { useAppState } from '@/src/context/AppStateContext';
 import { useLanguage } from '@/src/context/LanguageContext';
 
@@ -244,9 +246,9 @@ export function CallsPage() {
                     }
                     aria-label={dict.calls.voiceCall}
                     title={dict.calls.voiceCall}
-                    className="w-9 h-9 rounded-full bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.08] flex items-center justify-center text-[var(--tami-text-primary)] transition-transform active:scale-95 disabled:opacity-50"
+                    className="p-1.5 bg-transparent border-0 rounded-none flex items-center justify-center text-[var(--tami-text-primary)] hover:text-white transition-transform active:scale-90 disabled:opacity-50"
                   >
-                    <Phone strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5" />
+                    <SolidPhoneSvgIcon size={17} />
                   </button>
                   <button
                     type="button"
@@ -262,9 +264,9 @@ export function CallsPage() {
                     }
                     aria-label={dict.calls.videoCall}
                     title={dict.calls.videoCall}
-                    className="w-9 h-9 rounded-full tami-gradient text-white flex items-center justify-center shadow-sm transition-transform active:scale-95 disabled:opacity-50"
+                    className="p-1.5 bg-transparent border-0 rounded-none flex items-center justify-center text-[var(--tami-text-primary)] hover:text-[#FB923C] transition-transform active:scale-90 disabled:opacity-50"
                   >
-                    <Video strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5" />
+                    <SolidVideoSvgIcon size={19} />
                   </button>
                 </div>
               </div>
@@ -287,7 +289,7 @@ export function CallsPage() {
         {filteredCalls.length === 0 ? (
           <div className="p-6">
             <EmptyState
-              icon={<PhoneCall strokeWidth={TAMI_ICON_STROKE} className="w-5 h-5" />}
+              icon={<SolidPhoneSvgIcon size={20} className="w-5 h-5" />}
               title={dict.calls.emptyTitle}
               description={
                 filterTab === 'missed' ? dict.calls.emptyMissedDesc : dict.calls.emptyDesc
@@ -376,9 +378,9 @@ export function CallsPage() {
                       }
                       aria-label={dict.calls.voiceCall}
                       title={dict.calls.voiceCall}
-                      className="w-9 h-9 rounded-full tami-glass-subtle flex items-center justify-center text-[var(--tami-text-secondary)] hover:text-[var(--tami-text-primary)] transition-transform active:scale-95 disabled:opacity-50"
+                      className="p-1.5 bg-transparent border-0 rounded-none flex items-center justify-center text-[var(--tami-text-secondary)] hover:text-[var(--tami-text-primary)] transition-transform active:scale-90 disabled:opacity-50"
                     >
-                      <Phone strokeWidth={TAMI_ICON_STROKE} className="w-4 h-4" />
+                      <SolidPhoneSvgIcon size={18} />
                     </button>
                     <button
                       type="button"
@@ -394,9 +396,9 @@ export function CallsPage() {
                       }
                       aria-label={dict.calls.videoCall}
                       title={dict.calls.videoCall}
-                      className="w-9 h-9 rounded-full tami-gradient text-white flex items-center justify-center shadow-sm transition-transform active:scale-95 disabled:opacity-50"
+                      className="p-1.5 bg-transparent border-0 rounded-none flex items-center justify-center text-[var(--tami-text-secondary)] hover:text-[#FB923C] transition-transform active:scale-90 disabled:opacity-50"
                     >
-                      <Video strokeWidth={TAMI_ICON_STROKE} className="w-4 h-4" />
+                      <SolidVideoSvgIcon size={20} />
                     </button>
                   </div>
                 </div>

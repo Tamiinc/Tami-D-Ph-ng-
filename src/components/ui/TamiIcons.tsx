@@ -20,8 +20,6 @@ import {
   Mic,
   Paperclip,
   Pause,
-  Phone,
-  PhoneCall,
   PhoneIncoming,
   PhoneMissed,
   PhoneOutgoing,
@@ -44,7 +42,6 @@ import {
   UserPlus,
   UserRound,
   Users,
-  Video,
   Wallpaper,
   X,
   ZoomIn,
@@ -64,12 +61,18 @@ export const TamiSvg = {
   UserFollowing: UserCheck,
   Group: Users,
   Message: MessageSquare,
-  Call: Phone,
-  CallActive: PhoneCall,
+  Call: (props: { className?: string; size?: number; strokeWidth?: number }) => (
+    <SolidPhoneSvgIcon size={props.size ?? 20} className={props.className} />
+  ),
+  CallActive: (props: { className?: string; size?: number; strokeWidth?: number }) => (
+    <SolidPhoneSvgIcon size={props.size ?? 20} className={props.className} />
+  ),
   CallIncoming: PhoneIncoming,
   CallOutgoing: PhoneOutgoing,
   CallMissed: PhoneMissed,
-  Video,
+  Video: (props: { className?: string; size?: number; strokeWidth?: number }) => (
+    <SolidVideoSvgIcon size={props.size ?? 22} className={props.className} />
+  ),
   Image: ImageIcon,
   ImageAdd: ImagePlus,
   Wallpaper,
@@ -188,6 +191,68 @@ export function PrivacySvgIcon({
 }
 
 /**
+ * Solid rounded handset icon (no circle container) matching Tami's redesigned call trigger UI.
+ */
+export function SolidPhoneSvgIcon({
+  size = 20,
+  className = '',
+}: {
+  size?: number;
+  className?: string;
+}) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="currentColor"
+      xmlns="http://www.w3.org/2000/svg"
+      aria-hidden="true"
+      className={`shrink-0 ${className}`}
+    >
+      <path d="M7.08 3.25C8.1 3.25 8.98 3.94 9.25 4.92L9.9 7.36C10.12 8.18 9.79 9.05 9.09 9.53L7.86 10.36C8.92 12.64 10.76 14.48 13.04 15.54L13.87 14.31C14.35 13.61 15.22 13.28 16.04 13.5L18.48 14.15C19.46 14.42 20.15 15.3 20.15 16.32V18.02C20.15 19.65 18.75 20.92 17.13 20.74C9.58 19.9 3.5 13.82 2.66 6.27C2.48 4.65 3.75 3.25 5.38 3.25H7.08Z" />
+    </svg>
+  );
+}
+
+/**
+ * Solid rounded-rectangle video camera icon with upper-right circular lens dot cutout and rounded right wedge.
+ */
+export function SolidVideoSvgIcon({
+  size = 22,
+  className = '',
+}: {
+  size?: number;
+  className?: string;
+}) {
+  const uid = useId().replace(/:/g, '');
+  const maskId = `tami-solid-video-mask-${uid}`;
+
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      aria-hidden="true"
+      className={`shrink-0 ${className}`}
+    >
+      <defs>
+        <mask id={maskId}>
+          <rect x="0" y="0" width="24" height="24" fill="white" />
+          <circle cx="11.0" cy="9.6" r="2.0" fill="black" />
+        </mask>
+      </defs>
+      <g mask={`url(#${maskId})`} fill="currentColor">
+        <rect x="2.2" y="5.1" width="13.8" height="13.8" rx="4.2" />
+        <path d="M16.5 9.85C16.5 9.15 16.95 8.52 17.61 8.27L19.75 7.45C20.82 7.04 21.95 7.83 21.95 8.98V15.02C21.95 16.17 20.82 16.96 19.75 16.55L17.61 15.73C16.95 15.48 16.5 14.85 16.5 14.15V9.85Z" />
+      </g>
+    </svg>
+  );
+}
+
+/**
  * Custom-designed SVG Outline Call icon for compact navigation & call triggers.
  * Balanced 1.85 stroke with soft rounded corners and active/inactive acoustic arc states.
  */
@@ -198,42 +263,7 @@ export function CallOutlineSvgIcon({
   active?: boolean;
   className?: string;
 }) {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
-      aria-hidden="true"
-      className={`shrink-0 transition-transform duration-200 ${active ? 'scale-[1.03]' : ''} ${className}`}
-    >
-      <path
-        d="M6.4 3.8H9.1C9.68 3.8 10.18 4.2 10.31 4.76L11.02 7.82C11.14 8.33 10.92 8.86 10.48 9.14L8.92 10.14C9.98 12.24 11.76 14.02 13.86 15.08L14.86 13.52C15.14 13.08 15.67 12.86 16.18 12.98L19.24 13.69C19.8 13.82 20.2 14.32 20.2 14.9V17.6C20.2 18.82 19.16 19.77 17.95 19.65C10.95 18.96 5.04 13.05 4.35 6.05C4.23 4.84 5.18 3.8 6.4 3.8Z"
-        stroke="currentColor"
-        strokeWidth={TAMI_ICON_STROKE}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        fill={active ? 'currentColor' : 'none'}
-        fillOpacity={active ? 0.14 : 0}
-      />
-      <path
-        d="M14.4 5.2C16.65 5.65 18.35 7.35 18.8 9.6"
-        stroke="currentColor"
-        strokeWidth={TAMI_ICON_STROKE}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        opacity={active ? 1 : 0.78}
-      />
-      {active && (
-        <path
-          d="M14.2 8.2C15.05 8.5 15.5 8.95 15.8 9.8"
-          stroke="currentColor"
-          strokeWidth={TAMI_ICON_STROKE}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      )}
-    </svg>
-  );
+  return <SolidPhoneSvgIcon size={18} className={`${active ? 'scale-[1.03]' : ''} ${className}`} />;
 }
 
 /**

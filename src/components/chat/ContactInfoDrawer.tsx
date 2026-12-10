@@ -13,8 +13,6 @@ import {
   Lock,
   MessageCircle,
   Pencil,
-  Phone,
-  PhoneCall,
   Pin,
   PinOff,
   Search,
@@ -24,11 +22,15 @@ import {
   Trash2,
   UserPlus,
   Users,
-  Video,
   X,
 } from 'lucide-react';
 import { Avatar } from '@/src/components/ui/Avatar';
-import { TAMI_ICON_STROKE, VerifiedGradientBadge } from '@/src/components/ui/TamiIcons';
+import {
+  SolidPhoneSvgIcon,
+  SolidVideoSvgIcon,
+  TAMI_ICON_STROKE,
+  VerifiedGradientBadge,
+} from '@/src/components/ui/TamiIcons';
 import { getUserProfile } from '@/src/lib/firebase/authService';
 import type { UserPresenceState } from '@/src/lib/firebase/presenceService';
 import type { ChatConversation, UserProfile, UserVerificationSummary } from '@/src/types/tami';
@@ -415,7 +417,7 @@ export function ContactInfoDrawer({
               onClick={onStartVoiceCall}
               className="p-2.5 rounded-2xl bg-[#191D2A] hover:bg-[#23283A] active:scale-95 border border-white/[0.07] flex flex-col items-center gap-1.5 transition-all disabled:opacity-40"
             >
-              <Phone strokeWidth={TAMI_ICON_STROKE} className="w-4 h-4 text-[#F4F6FB]" />
+              <SolidPhoneSvgIcon size={17} className="text-[#F4F6FB]" />
               <span className="text-[11px] font-semibold text-[#B8BFD0] whitespace-nowrap">
                 Gọi điện
               </span>
@@ -427,7 +429,7 @@ export function ContactInfoDrawer({
               onClick={onStartVideoCall}
               className="p-2.5 rounded-2xl bg-[#191D2A] hover:bg-[#23283A] active:scale-95 border border-white/[0.07] flex flex-col items-center gap-1.5 transition-all disabled:opacity-40"
             >
-              <Video strokeWidth={TAMI_ICON_STROKE} className="w-4 h-4 text-[#F4F6FB]" />
+              <SolidVideoSvgIcon size={18} className="text-[#F4F6FB]" />
               <span className="text-[11px] font-semibold text-[#B8BFD0] whitespace-nowrap">
                 Gọi video
               </span>
@@ -438,7 +440,7 @@ export function ContactInfoDrawer({
                 href={`tel:${permittedPhone.replace(/\s+/g, '')}`}
                 className="p-2.5 rounded-2xl bg-[#191D2A] hover:bg-[#23283A] active:scale-95 border border-white/[0.07] flex flex-col items-center gap-1.5 transition-all"
               >
-                <PhoneCall strokeWidth={TAMI_ICON_STROKE} className="w-4 h-4 text-emerald-400" />
+                <SolidPhoneSvgIcon size={16} className="w-4 h-4 text-emerald-400" />
                 <span className="text-[11px] font-semibold text-[#B8BFD0] whitespace-nowrap">
                   Di động
                 </span>

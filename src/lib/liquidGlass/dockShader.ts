@@ -121,88 +121,88 @@ export const DOCK_FRAGMENT_SHADER = `
     vec2 n = dist > 0.001 ? pa / dist : vec2(0.0);
     float dome = sqrt(max(0.0, 1.0 - clamp(dist * dist, 0.0, 1.0)));
 
-    // Gentle optical dome refraction inside & curved meniscus distortion at the glass rim
-    float magScale = (isPill > 0.5 ? (0.014 + 0.030 * lensPulse) : (0.010 + 0.014 * lensPulse)) * (0.35 + 0.65 * ctrlGlass);
-    float edgeBendScale = (isPill > 0.5 ? (0.022 + 0.042 * lensPulse) : (0.020 + 0.024 * lensPulse)) * (0.35 + 0.65 * ctrlGlass);
+    // Strong optical dome refraction inside & pronounced curved meniscus bending at the glass rim
+    float magScale = (isPill > 0.5 ? (0.026 + 0.048 * lensPulse) : (0.018 + 0.028 * lensPulse)) * (0.55 + 0.70 * ctrlGlass);
+    float edgeBendScale = (isPill > 0.5 ? (0.046 + 0.072 * lensPulse) : (0.040 + 0.050 * lensPulse)) * (0.55 + 0.70 * ctrlGlass);
 
-    vec2 radialCenterDisplacement = -m2 * magScale * (0.55 + 0.45 * dome);
-    float edgeCurve = pow(smoothstep(0.42, 0.99, dist), 2.1);
+    vec2 radialCenterDisplacement = -m2 * magScale * (0.60 + 0.40 * dome);
+    float edgeCurve = pow(smoothstep(0.35, 0.99, dist), 1.85);
     vec2 edgeDisplacement = -n * (edgeCurve * edgeBendScale);
 
-    // Subtle fluid shear along horizontal drag velocity
-    vec2 motionSkew = vec2(-velNorm * 0.011 * lensPulse * edgeCurve, 0.0);
+    // Fluid shear along horizontal drag velocity
+    vec2 motionSkew = vec2(-velNorm * 0.018 * lensPulse * edgeCurve, 0.0);
 
     vec2 totalDisplacement = (radialCenterDisplacement + edgeDisplacement + motionSkew) * uTexRect.zw;
     vec2 baseTexUV = uTexRect.xy + uv * uTexRect.zw;
     vec2 refrUV = clamp(baseTexUV + totalDisplacement, vec2(0.002), vec2(0.998));
 
-    float shellBlur = ctrlBlur * 4.5;
-    float pillBlur = ctrlBlur * mix(2.2, 0.50, lensPulse);
+    // Crisper backdrop focus so refracted pixels remain vivid through the lens
+    float shellBlur = ctrlBlur * 2.8;
+    float pillBlur = ctrlBlur * mix(1.4, 0.25, lensPulse);
     float blurRadius = mix(shellBlur, pillBlur, isPill);
 
     vec4 bgSample = sampleIsotropicBackdrop(refrUV, blurRadius, res);
 
-    // Subtle RGB chromatic edge dispersion strictly along the curved meniscus rim
+    // Richer RGB chromatic edge dispersion strictly along the curved meniscus rim
     vec3 refractedRgb = bgSample.rgb;
-    float caShift = edgeCurve * (isPill > 0.5 ? (0.0014 + 0.0036 * lensPulse + 0.0035 * speed) : 0.0012) * ctrlDispersion;
-    if (caShift > 0.00015) {
+    float caShift = edgeCurve * (isPill > 0.5 ? (0.0028 + 0.0064 * lensPulse + 0.0045 * speed) : 0.0028) * ctrlDispersion;
+    if (caShift > 0.00012) {
       vec2 caVec = n * caShift * uTexRect.zw;
       float rChan = texture2D(iChannel0, clamp(refrUV + caVec, vec2(0.002), vec2(0.998))).r;
       float bChan = texture2D(iChannel0, clamp(refrUV - caVec, vec2(0.002), vec2(0.998))).b;
-      float caBlend = isPill > 0.5 ? mix(0.28, 0.60, lensPulse) : 0.24;
+      float caBlend = isPill > 0.5 ? mix(0.45, 0.85, lensPulse) : 0.42;
       refractedRgb = mix(refractedRgb, vec3(rChan, bgSample.g, bChan), caBlend);
     }
-    refractedRgb = boostSaturation(refractedRgb, 1.0 + ctrlGlass * (isPill > 0.5 ? (0.18 + 0.14 * lensPulse) : 0.14));
+    refractedRgb = boostSaturation(refractedRgb, 1.0 + ctrlGlass * (isPill > 0.5 ? (0.28 + 0.18 * lensPulse) : 0.22));
 
-    // Truly transparent neutral optical glass (never an opaque dark slab or yellow pill)
+    // Crystal-clear optical glass body tint (refracted background stays crisp & bright)
     vec3 shellTint = isDark > 0.5
-      ? mix(vec3(0.84, 0.88, 0.96), vec3(0.68, 0.74, 0.86), smoothstep(-0.4, 0.4, -m2.y))
+      ? mix(vec3(0.86, 0.90, 0.98), vec3(0.68, 0.75, 0.88), smoothstep(-0.4, 0.4, -m2.y))
       : mix(vec3(1.0, 1.0, 1.0), vec3(0.94, 0.96, 0.99), smoothstep(-0.4, 0.4, -m2.y));
 
-    // Active tab: soft neutral luminous highlight (no yellow/orange fill)
     vec3 pillTint = isDark > 0.5
-      ? mix(vec3(0.95, 0.97, 1.0), vec3(0.82, 0.86, 0.94), smoothstep(-0.4, 0.4, -m2.y))
+      ? mix(vec3(0.96, 0.98, 1.0), vec3(0.84, 0.88, 0.96), smoothstep(-0.4, 0.4, -m2.y))
       : mix(vec3(1.0, 1.0, 1.0), vec3(0.96, 0.98, 1.0), smoothstep(-0.4, 0.4, -m2.y));
 
     vec3 tintColor = mix(shellTint, pillTint, isPill);
 
-    float shellAlpha = ctrlOpacity * (isDark > 0.5 ? 0.14 : 0.34);
-    float pillAlphaRest = isDark > 0.5 ? 0.18 : 0.40;
-    float pillAlphaHold = mix(0.10, 0.04, dome);
+    float shellAlpha = ctrlOpacity * (isDark > 0.5 ? 0.12 : 0.28);
+    float pillAlphaRest = isDark > 0.5 ? 0.16 : 0.36;
+    float pillAlphaHold = mix(0.08, 0.03, dome);
     float tintAlpha = mix(shellAlpha, mix(pillAlphaRest, pillAlphaHold, lensPulse), isPill);
 
     vec3 baseSurface = mix(refractedRgb, tintColor, tintAlpha);
 
-    // Delicate prismatic edge sheen (soft & restrained)
-    float edgeThickness = mix(0.055, 0.12, ctrlEdgeWidth) + (isPill > 0.5 ? 0.025 * lensPulse : 0.0);
+    // Prismatic edge sheen & sharp curved glass rim reflection
+    float edgeThickness = mix(0.065, 0.145, ctrlEdgeWidth) + (isPill > 0.5 ? 0.03 * lensPulse : 0.0);
     float rimStart = 1.0 - edgeThickness;
     float prismaticRim = smoothstep(rimStart, 0.975, dist) * (1.0 - smoothstep(0.992, 1.0 + px * 0.4, dist));
 
     float angle = atan(n.y, n.x);
-    float motionPhase = (pa.x / max(aspect, 1.0)) * 0.28 + velNorm * 0.28 + lensPulse * 0.14 + iTime * 0.08;
+    float motionPhase = (pa.x / max(aspect, 1.0)) * 0.32 + velNorm * 0.30 + lensPulse * 0.16 + iTime * 0.08;
     float spectralPhase = fract(angle * 0.1591549 + motionPhase);
     vec3 subtlePrism = getSubtlePrism(spectralPhase);
 
-    float dispersionIntensity = (isPill > 0.5 ? mix(0.06, 0.22 + 0.10 * speed, lensPulse) : 0.07) *
-      prismaticRim * ctrlDispersion * (0.40 + 0.55 * ctrlLight);
+    float dispersionIntensity = (isPill > 0.5 ? mix(0.14, 0.36 + 0.14 * speed, lensPulse) : 0.14) *
+      prismaticRim * ctrlDispersion * (0.50 + 0.65 * ctrlLight);
     vec3 prismFringe = subtlePrism * dispersionIntensity;
 
-    // Soft top edge reflection & gentle bottom caustic bounce (completely transparent center, zero opaque stripes)
-    float lightScale = 0.45 + ctrlLight * 0.65;
-    float crownHighlight = 0.0;
+    // Crisp specular top rim + bottom caustic bounce
+    float lightScale = 0.55 + ctrlLight * 0.75;
+    float crownHighlight = smoothstep(0.78, 0.97, dist) * smoothstep(0.15, 0.85, n.y) * 0.08 * lightScale;
 
-    float bottomRim = smoothstep(0.82, 0.975, dist) * smoothstep(-0.12, -0.78, n.y) *
-      (isPill > 0.5 ? (0.03 + 0.04 * lensPulse) : 0.03) * lightScale;
+    float bottomRim = smoothstep(0.76, 0.975, dist) * smoothstep(-0.10, -0.82, n.y) *
+      (isPill > 0.5 ? (0.06 + 0.08 * lensPulse) : 0.05) * lightScale;
 
     float pointerGlow = 0.0;
     if (iMouse.z > 0.5) {
       vec2 mouseUV = iMouse.xy / res;
       vec2 dM = vec2((uv.x - mouseUV.x) * aspect, uv.y - mouseUV.y);
-      pointerGlow = exp(-length(dM) * 4.2) * (0.05 * ctrlLight);
+      pointerGlow = exp(-length(dM) * 4.0) * (0.07 * ctrlLight);
     }
 
-    // Soft, ultra-thin Fresnel glass rim reflection
-    float fresnel = pow(clamp(dist, 0.0, 1.0), 4.2) * (isDark > 0.5 ? 0.14 : 0.20) * lightScale;
+    // Optical Fresnel glass rim reflection
+    float fresnel = pow(clamp(dist, 0.0, 1.0), 3.6) * (isDark > 0.5 ? 0.22 : 0.28) * lightScale;
 
     vec3 finalRgb = clamp(
       baseSurface + vec3(crownHighlight + bottomRim + pointerGlow) + fresnel * vec3(0.97, 0.99, 1.0) + prismFringe,
@@ -210,12 +210,12 @@ export const DOCK_FRAGMENT_SHADER = `
       1.0
     );
 
-    // Keep body transparency high so real CSS backdrop-filter + background show cleanly behind the dock
-    float rimEnergy = clamp(fresnel * 1.2 + bottomRim + dispersionIntensity * 0.7, 0.0, 0.35);
-    float shellOpacity = clamp(ctrlOpacity * (isDark > 0.5 ? 0.16 : 0.24) + ctrlGlass * 0.06 + rimEnergy * 0.35, 0.08, 0.40);
-    float pillRadialGlow = isPill > 0.5 ? 0.03 : 0.0;
-    float pillRestOpacity = clamp(pillRadialGlow + rimEnergy * 0.30, 0.05, 0.25);
-    float pillHoldOpacity = clamp(0.08 + rimEnergy * 0.35, 0.06, 0.28);
+    // High center transparency so distorted/refracted background shines through
+    float rimEnergy = clamp(fresnel * 1.35 + bottomRim + crownHighlight + dispersionIntensity * 0.85, 0.0, 0.45);
+    float shellOpacity = clamp(ctrlOpacity * (isDark > 0.5 ? 0.18 : 0.26) + ctrlGlass * 0.08 + rimEnergy * 0.42, 0.12, 0.46);
+    float pillRadialGlow = isPill > 0.5 ? 0.04 : 0.0;
+    float pillRestOpacity = clamp(pillRadialGlow + rimEnergy * 0.36, 0.07, 0.30);
+    float pillHoldOpacity = clamp(0.10 + rimEnergy * 0.42, 0.08, 0.34);
     float pillOpacity = mix(pillRestOpacity, pillHoldOpacity, lensPulse);
     float surfaceOpacity = mix(shellOpacity, pillOpacity, isPill);
 

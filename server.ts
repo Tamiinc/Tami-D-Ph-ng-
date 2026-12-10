@@ -19,6 +19,7 @@ import { handleVerificationRequest } from './lib/server/verificationHandler.js';
 import { handleGroupsRequest } from './lib/server/groupsHandler.js';
 import { handleVersionRequest } from './lib/server/versionHandler.js';
 import { handleIpLocationRequest } from './lib/server/ipLocationHandler.js';
+import { handleMaintenanceRequest } from './lib/server/maintenanceHandler.js';
 import {
   handleAccountLifecycleRequest,
   runScheduledAccountDeletions,
@@ -268,6 +269,17 @@ async function startServer() {
       httpMethod: req.method.toUpperCase(),
       headers: req.headers as Record<string, string | string[] | undefined>,
       clientIp: req.ip || req.socket?.remoteAddress || null,
+    });
+    for (const [k, v] of Object.entries(result.headers)) {
+      res.setHeader(k, v);
+    }
+    return res.status(result.statusCode).send(result.body);
+  });
+
+  // Authoritative server clock & scheduled maintenance window status API
+  app.all('/api/maintenance', async (req, res) => {
+    const result = await handleMaintenanceRequest({
+      httpMethod: req.method.toUpperCase(),
     });
     for (const [k, v] of Object.entries(result.headers)) {
       res.setHeader(k, v);

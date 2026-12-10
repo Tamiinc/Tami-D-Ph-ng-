@@ -75,6 +75,7 @@ const ALLOWED_USER_DOC_KEYS = new Set([
   'phone',
   'showPhoneTo',
   'allowEmailSearch',
+  'protectProfileMedia',
   'searchName',
   'searchUsername',
   'verificationStatus',
@@ -359,7 +360,7 @@ export async function syncPublicProfileDoc(profile: UserProfile): Promise<void> 
       ? 'business'
       : 'personal';
 
-  await setDoc(pubRef, {
+  const publicProfilePayload: Record<string, any> = {
     uid: profile.id,
     account_status: 'active',
     name: displayName,
@@ -395,6 +396,7 @@ export async function syncPublicProfileDoc(profile: UserProfile): Promise<void> 
         ? profile.phone.trim().slice(0, 30)
         : null,
     allowEmailSearch,
+    protectProfileMedia: profile.protectProfileMedia !== false,
     searchableEmail,
     searchName,
     searchUsername,
@@ -402,7 +404,18 @@ export async function syncPublicProfileDoc(profile: UserProfile): Promise<void> 
     ...preservedVerification,
     publicKeyJwk: profile.publicKeyJwk || null,
     updatedAt: serverTimestamp(),
-  });
+  };
+
+  try {
+    await setDoc(pubRef, publicProfilePayload);
+  } catch (err: any) {
+    if (err?.code === 'permission-denied') {
+      const { protectProfileMedia: _omit, ...legacyPayload } = publicProfilePayload;
+      await setDoc(pubRef, legacyPayload);
+    } else {
+      throw err;
+    }
+  }
 }
 
 /**
@@ -582,6 +595,7 @@ function mapDocToProfile(uid: string, data: any, includePrivateEmail: boolean): 
         ? data.showPhoneTo
         : 'nobody',
     allowEmailSearch,
+    protectProfileMedia: data.protectProfileMedia !== false,
     publicKeyJwk: data.publicKeyJwk || undefined,
     account_id: typeof data.account_id === 'string' ? data.account_id : uid,
     account_status: normalizeLifecycleStatus(data.account_status),
@@ -1079,6 +1093,10 @@ async function performUpsertUserProfile(
               ? 'nobody'
               : 'everyone'),
         allowEmailSearch,
+        protectProfileMedia:
+          mergedCustom?.protectProfileMedia !== undefined
+            ? Boolean(mergedCustom.protectProfileMedia)
+            : data.protectProfileMedia !== false,
         publicKeyJwk: data.publicKeyJwk || undefined,
       };
 
@@ -1111,6 +1129,9 @@ async function performUpsertUserProfile(
       if (typeof data.allowEmailSearch !== 'boolean' || mergedCustom?.allowEmailSearch !== undefined) {
         patchPayload.allowEmailSearch = allowEmailSearch;
       }
+      if (mergedCustom?.protectProfileMedia !== undefined) {
+        patchPayload.protectProfileMedia = Boolean(mergedCustom.protectProfileMedia);
+      }
       if (typeof data.showLastSeen !== 'boolean' || mergedCustom?.showLastSeen !== undefined) {
         patchPayload.showLastSeen = updatedProfile.showLastSeen;
       }
@@ -1126,7 +1147,18 @@ async function performUpsertUserProfile(
 
       if (Object.keys(patchPayload).length > 0) {
         patchPayload.updatedAt = serverTimestamp();
-        await updateDoc(docRef, patchPayload);
+        try {
+          await updateDoc(docRef, patchPayload);
+        } catch (err: any) {
+          if (err?.code === 'permission-denied' && 'protectProfileMedia' in patchPayload) {
+            const { protectProfileMedia: _omit, ...fallbackPatch } = patchPayload;
+            if (Object.keys(fallbackPatch).length > 1) {
+              await updateDoc(docRef, fallbackPatch);
+            }
+          } else {
+            throw err;
+          }
+        }
       }
 
       try {
@@ -1156,9 +1188,10 @@ async function performUpsertUserProfile(
         showLastSeen: mergedCustom?.showLastSeen ?? true,
         presencePrivacy: mergedCustom?.presencePrivacy || 'everyone',
         allowEmailSearch,
+        protectProfileMedia: mergedCustom?.protectProfileMedia ?? true,
       };
 
-      await setDoc(docRef, {
+      const initialDocPayload: Record<string, any> = {
         uid: user.uid,
         name: newProfile.name,
         displayName: newProfile.name,
@@ -1176,11 +1209,23 @@ async function performUpsertUserProfile(
         showLastSeen: Boolean(newProfile.showLastSeen),
         presencePrivacy: newProfile.presencePrivacy || 'everyone',
         allowEmailSearch,
+        protectProfileMedia: Boolean(newProfile.protectProfileMedia),
         searchName: normalizeSearchText(newProfile.name),
         searchUsername: newProfile.username,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
-      });
+      };
+
+      try {
+        await setDoc(docRef, initialDocPayload);
+      } catch (err: any) {
+        if (err?.code === 'permission-denied') {
+          const { protectProfileMedia: _omit, ...fallbackDoc } = initialDocPayload;
+          await setDoc(docRef, fallbackDoc);
+        } else {
+          throw err;
+        }
+      }
 
       try {
         await syncPublicProfileDoc(newProfile);
@@ -1242,6 +1287,7 @@ export type MutableProfilePatch = Partial<
     | 'phone'
     | 'showPhoneTo'
     | 'allowEmailSearch'
+    | 'protectProfileMedia'
     | 'avatarUrl'
     | 'coverUrl'
     | 'avatarStoragePath'
@@ -1341,6 +1387,9 @@ export async function updateUserProfile(uid: string, patch: MutableProfilePatch)
     if (patch.allowEmailSearch !== undefined) {
       cleanPatch.allowEmailSearch = Boolean(patch.allowEmailSearch);
     }
+    if (patch.protectProfileMedia !== undefined) {
+      cleanPatch.protectProfileMedia = Boolean(patch.protectProfileMedia);
+    }
     if (patch.phone !== undefined) {
       cleanPatch.phone = patch.phone ? patch.phone.trim().slice(0, 30) : null;
     }
@@ -1360,7 +1409,18 @@ export async function updateUserProfile(uid: string, patch: MutableProfilePatch)
       cleanPatch.coverStoragePath = patch.coverStoragePath || null;
     }
 
-    await updateDoc(docRef, cleanPatch);
+    try {
+      await updateDoc(docRef, cleanPatch);
+    } catch (err: any) {
+      if (err?.code === 'permission-denied' && 'protectProfileMedia' in cleanPatch) {
+        const { protectProfileMedia: _omit, ...fallbackPatch } = cleanPatch;
+        if (Object.keys(fallbackPatch).length > 1) {
+          await updateDoc(docRef, fallbackPatch);
+        }
+      } else {
+        throw err;
+      }
+    }
 
     const freshSnap = await getDoc(docRef);
     if (freshSnap.exists()) {

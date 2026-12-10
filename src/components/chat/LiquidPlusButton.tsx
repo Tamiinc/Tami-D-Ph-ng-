@@ -10,10 +10,9 @@ interface LiquidPlusButtonProps {
 }
 
 /**
- * Liquid Glass Interactive Plus Button
- * Uses brand gradient (#FF1600 -> #FF6500 -> #FFB300), optical specular sheen,
- * and natural elastic squash & stretch spring physics on touch/hold.
- * Strictly fixed in position (not draggable around the screen).
+ * Restored Liquid Glass Interactive Plus Button
+ * Features brand gradient (#FF1600 -> #FF6500 -> #FFB300), optical specular sheen,
+ * and tactile elastic drag-and-snap spring physics on touch/drag.
  */
 export function LiquidPlusButton({
   onClick,
@@ -22,22 +21,24 @@ export function LiquidPlusButton({
 }: LiquidPlusButtonProps) {
   const [isPressing, setIsPressing] = useState(false);
   const startPos = useRef({ x: 0, y: 0 });
+  const didDragRef = useRef(false);
 
-  // Elastic displacement clamped to maximum ±5px
+  // Tactile elastic drag displacement that springs smoothly back to origin
   const rawX = useMotionValue(0);
   const rawY = useMotionValue(0);
 
-  const springConfig = { stiffness: 450, damping: 20 };
+  const springConfig = { stiffness: 380, damping: 16 };
   const springX = useSpring(rawX, springConfig);
   const springY = useSpring(rawY, springConfig);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
     setIsPressing(true);
+    didDragRef.current = false;
     startPos.current = { x: e.clientX, y: e.clientY };
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
     } catch {
-      // Ignore
+      // Ignore pointer capture errors
     }
   };
 
@@ -45,9 +46,12 @@ export function LiquidPlusButton({
     if (!isPressing) return;
     const dx = e.clientX - startPos.current.x;
     const dy = e.clientY - startPos.current.y;
-    const clampDist = 5;
-    rawX.set(Math.max(-clampDist, Math.min(clampDist, dx * 0.22)));
-    rawY.set(Math.max(-clampDist, Math.min(clampDist, dy * 0.22)));
+    if (Math.hypot(dx, dy) > 10) {
+      didDragRef.current = true;
+    }
+    const clampDist = 20;
+    rawX.set(Math.max(-clampDist, Math.min(clampDist, dx * 0.45)));
+    rawY.set(Math.max(-clampDist, Math.min(clampDist, dy * 0.45)));
   };
 
   const handlePointerUp = (e: React.PointerEvent<HTMLButtonElement>) => {
@@ -65,10 +69,18 @@ export function LiquidPlusButton({
     }
   };
 
+  const handleClick = () => {
+    if (didDragRef.current) {
+      didDragRef.current = false;
+      return;
+    }
+    onClick();
+  };
+
   return (
     <motion.button
       type="button"
-      onClick={onClick}
+      onClick={handleClick}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
@@ -78,36 +90,37 @@ export function LiquidPlusButton({
         y: springY,
       }}
       animate={{
-        scale: isPressing ? 0.91 : 1,
+        scale: isPressing ? 0.92 : 1,
       }}
+      whileHover={{ scale: 1.05 }}
       transition={{
         type: 'spring',
-        stiffness: 500,
-        damping: 22,
+        stiffness: 480,
+        damping: 20,
       }}
       aria-label={ariaLabel}
       title={title}
-      className="relative w-10 h-10 rounded-full flex items-center justify-center shrink-0 cursor-pointer overflow-hidden select-none touch-none shadow-md shadow-orange-500/30 active:shadow-sm"
+      className="relative w-10 h-10 rounded-full flex items-center justify-center shrink-0 cursor-grab active:cursor-grabbing select-none touch-none overflow-hidden shadow-[0_8px_22px_-4px_rgba(255,101,0,0.6),0_2px_6px_rgba(0,0,0,0.22)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FFB300]"
     >
-      {/* Liquid Glass brand gradient background: Red -> Orange -> Yellow */}
+      {/* Saturated Brand Gradient Layer */}
       <span
         aria-hidden="true"
-        className="absolute inset-0 rounded-full bg-gradient-to-br from-[#FF1600] via-[#FF6500] to-[#FFB300]"
+        className="absolute inset-0 bg-gradient-to-br from-[#FF1600] via-[#FF6500] to-[#FFB300]"
       />
-      {/* Liquid Glass optical refraction and specular reflection layer */}
+      {/* Optical Top Liquid Glass Specular Reflection */}
       <span
         aria-hidden="true"
-        className="absolute inset-0 rounded-full bg-gradient-to-t from-transparent via-white/10 to-white/40 pointer-events-none"
+        className="absolute top-[2px] left-[4px] right-[4px] h-[16px] rounded-full bg-gradient-to-b from-white/55 via-white/20 to-transparent pointer-events-none"
       />
-      {/* Delicate glass edge border */}
+      {/* Crisp Liquid Glass Edge Rim */}
       <span
         aria-hidden="true"
-        className="absolute inset-0 rounded-full border border-white/45 pointer-events-none shadow-[inset_0_1px_1px_rgba(255,255,255,0.6)]"
+        className="absolute inset-0 rounded-full border border-white/40 shadow-[inset_0_1px_1.5px_rgba(255,255,255,0.65),inset_0_-2px_4px_rgba(180,25,0,0.35)] pointer-events-none"
       />
-      {/* Crisp White Plus SVG Icon */}
+      {/* Crisp White Plus Icon */}
       <Plus
-        strokeWidth={TAMI_ICON_STROKE}
-        className="relative z-10 w-5 h-5 text-white pointer-events-none"
+        strokeWidth={TAMI_ICON_STROKE + 0.55}
+        className="relative z-10 w-5 h-5 text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.3)] pointer-events-none"
       />
     </motion.button>
   );

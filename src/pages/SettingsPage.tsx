@@ -11,7 +11,6 @@ import {
   LogOut,
   MessageSquare,
   Moon,
-  PhoneCall,
   Play,
   RotateCcw,
   Save,
@@ -31,6 +30,7 @@ import { GlassCard } from '@/src/components/ui/GlassCard';
 import { Avatar } from '@/src/components/ui/Avatar';
 import { IOSToggleSwitch } from '@/src/components/ui/IOSToggleSwitch';
 import { PWAInstallButton } from '@/src/components/ui/PWAInstallButton';
+import { SolidPhoneSvgIcon } from '@/src/components/ui/TamiIcons';
 import { AccountVerificationSection } from '@/src/components/settings/AccountVerificationSection';
 import { AccountLifecycleSection } from '@/src/components/settings/AccountLifecycleSection';
 import { TamiOsVersionCard } from '@/src/components/settings/TamiOsVersionCard';
@@ -133,12 +133,27 @@ export function SettingsPage() {
   }, [blockedUserIds]);
 
   const [avatarProtection, setAvatarProtection] = useState<boolean>(() => {
+    if (typeof currentUser.protectProfileMedia === 'boolean') {
+      return currentUser.protectProfileMedia;
+    }
     try {
       return localStorage.getItem('tami_avatar_protection') !== 'false';
     } catch {
       return true;
     }
   });
+
+  useEffect(() => {
+    if (typeof currentUser.protectProfileMedia === 'boolean') {
+      setAvatarProtection(currentUser.protectProfileMedia);
+      try {
+        localStorage.setItem(
+          'tami_avatar_protection',
+          currentUser.protectProfileMedia ? 'true' : 'false'
+        );
+      } catch {}
+    }
+  }, [currentUser.protectProfileMedia]);
 
   const [enterToSend, setEnterToSend] = useState<boolean>(() => {
     try {
@@ -169,12 +184,7 @@ export function SettingsPage() {
     try {
       localStorage.setItem('tami_avatar_protection', val ? 'true' : 'false');
     } catch {}
-    pushToast(
-      val
-        ? 'Đã bật bảo vệ ảnh đại diện (hạn chế sao chép & tải về).'
-        : 'Đã tắt bảo vệ ảnh đại diện.',
-      'info'
-    );
+    void updateProfile({ protectProfileMedia: val });
   };
 
   const toggleEnterToSend = (val: boolean) => {
@@ -503,20 +513,20 @@ export function SettingsPage() {
         </div>
 
         <div className="divide-y divide-[var(--tami-divider)]">
-          {/* Avatar Anti-copy Protection */}
+          {/* Avatar & Cover Anti-Capture Protection */}
           <div className="py-3 flex items-center justify-between gap-4">
             <div>
               <p className="text-sm font-semibold text-[var(--tami-text-primary)]">
-                Bảo vệ ảnh đại diện (Chống sao chép & tải xuống)
+                Bảo vệ ảnh đại diện & ảnh bìa (Mã hóa chống chụp màn hình)
               </p>
               <p className="text-xs text-[var(--tami-text-muted)] leading-relaxed">
-                Ngăn chặn nhấp chuột phải, kéo thả và tải ảnh đại diện của bạn về máy trái phép.
+                Khi bật, người khác bấm xem ảnh đại diện hoặc ảnh bìa trên trang cá nhân sẽ hiển thị khung mã hóa bảo vệ, ngăn chụp ảnh, quay màn hình và tải xuống.
               </p>
             </div>
             <IOSToggleSwitch
               checked={avatarProtection}
               onChange={toggleAvatarProtection}
-              ariaLabel="Bảo vệ ảnh đại diện"
+              ariaLabel="Bảo vệ ảnh đại diện và ảnh bìa"
               size="md"
             />
           </div>
@@ -827,7 +837,7 @@ export function SettingsPage() {
         <div className="flex items-start justify-between gap-3">
           <div>
             <h2 className="text-base font-bold text-[var(--tami-text-primary)] flex items-center gap-2">
-              <PhoneCall className="w-4 h-4 text-[var(--tami-accent-text)]" />
+              <SolidPhoneSvgIcon size={16} className="w-4 h-4 text-[var(--tami-accent-text)]" />
               <span>5. {dict.settings.audioSectionTitle}</span>
             </h2>
             <p className="text-sm text-[var(--tami-text-secondary)] mt-0.5">

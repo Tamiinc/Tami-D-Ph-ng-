@@ -67,7 +67,9 @@ export function TamiAudioPlayer({
   const [reloadNonce, setReloadNonce] = useState(0);
 
   const fileMeta = getFileCategoryMeta(title, mimeType);
-  const isVoiceNote = Boolean(title && title.startsWith('voice-note-'));
+  const isVoiceNote = Boolean(
+    title && (title.startsWith('voice-note-') || title.startsWith('voice-'))
+  );
   const displayTitle = isVoiceNote
     ? 'Tin nhắn thoại'
     : title || 'Tệp âm thanh';
@@ -247,12 +249,12 @@ export function TamiAudioPlayer({
                 disabled={isDownloading}
                 title="Tải âm thanh"
                 aria-label="Tải âm thanh"
-                className="w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 text-[var(--tami-text-secondary)] flex items-center justify-center disabled:opacity-50"
+                className="p-1.5 bg-transparent border-0 rounded-none text-[var(--tami-text-secondary)] hover:text-white flex items-center justify-center transition-transform active:scale-90 disabled:opacity-50"
               >
                 {isDownloading ? (
-                  <TamiGradientSpinner size={13} />
+                  <TamiGradientSpinner size={14} />
                 ) : (
-                  <Download strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5" />
+                  <Download strokeWidth={TAMI_ICON_STROKE} className="w-4 h-4" />
                 )}
               </button>
             )}
@@ -262,9 +264,9 @@ export function TamiAudioPlayer({
                 onClick={onForward}
                 title="Chuyển tiếp âm thanh"
                 aria-label="Chuyển tiếp âm thanh"
-                className="w-7 h-7 rounded-lg bg-white/10 hover:bg-white/20 text-[var(--tami-text-secondary)] flex items-center justify-center"
+                className="p-1.5 bg-transparent border-0 rounded-none text-[var(--tami-text-secondary)] hover:text-white flex items-center justify-center transition-transform active:scale-90"
               >
-                <Forward strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5" />
+                <Forward strokeWidth={TAMI_ICON_STROKE} className="w-4 h-4" />
               </button>
             )}
           </div>
@@ -294,16 +296,20 @@ export function TamiAudioPlayer({
               type="button"
               onClick={togglePlay}
               aria-label={isPlaying ? 'Tạm dừng' : 'Phát'}
-              className={`${
-                variant === 'viewer' ? 'w-11 h-11' : 'w-9 h-9'
-              } rounded-full tami-accent-gradient text-white shadow-md flex items-center justify-center shrink-0 transition-transform active:scale-95`}
+              className="p-1.5 bg-transparent border-0 rounded-none text-[#F4F6FB] hover:text-[#FFB300] flex items-center justify-center shrink-0 transition-transform active:scale-90"
             >
               {isLoading && !isPlaying ? (
-                <TamiGradientSpinner size={16} />
+                <TamiGradientSpinner size={18} />
               ) : isPlaying ? (
-                <Pause strokeWidth={TAMI_ICON_STROKE} className="w-4 h-4 fill-white" />
+                <Pause
+                  strokeWidth={TAMI_ICON_STROKE}
+                  className={variant === 'viewer' ? 'w-6 h-6 fill-current' : 'w-5 h-5 fill-current'}
+                />
               ) : (
-                <Play strokeWidth={TAMI_ICON_STROKE} className="w-4 h-4 fill-white ml-0.5" />
+                <Play
+                  strokeWidth={TAMI_ICON_STROKE}
+                  className={variant === 'viewer' ? 'w-6 h-6 fill-current' : 'w-5 h-5 fill-current'}
+                />
               )}
             </button>
 
@@ -340,12 +346,12 @@ export function TamiAudioPlayer({
                 type="button"
                 onClick={toggleMute}
                 aria-label={isMuted ? 'Bật tiếng' : 'Tắt tiếng'}
-                className="w-7 h-7 rounded-lg bg-white/5 hover:bg-white/15 text-[var(--tami-text-secondary)] flex items-center justify-center"
+                className="p-1.5 bg-transparent border-0 rounded-none text-[var(--tami-text-secondary)] hover:text-white flex items-center justify-center"
               >
                 {isMuted || volume === 0 ? (
-                  <VolumeX strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5" />
+                  <VolumeX strokeWidth={TAMI_ICON_STROKE} className="w-4 h-4" />
                 ) : (
-                  <Volume2 strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5" />
+                  <Volume2 strokeWidth={TAMI_ICON_STROKE} className="w-4 h-4" />
                 )}
               </button>
               <input

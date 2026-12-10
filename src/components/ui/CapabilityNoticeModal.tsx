@@ -1,7 +1,8 @@
 import React from 'react';
-import { HardDrive, KeyRound, Phone, ShieldAlert, Video } from 'lucide-react';
+import { HardDrive, KeyRound, ShieldAlert } from 'lucide-react';
 import { Modal } from '@/src/components/ui/Modal';
 import { GradientButton } from '@/src/components/ui/GradientButton';
+import { SolidPhoneSvgIcon, SolidVideoSvgIcon } from '@/src/components/ui/TamiIcons';
 import { useAppState } from '@/src/context/AppStateContext';
 import { useLanguage } from '@/src/context/LanguageContext';
 
@@ -18,9 +19,9 @@ export function CapabilityNoticeModal() {
       : activeCapabilityNotice === 'cloudflare_r2'
         ? HardDrive
         : activeCapabilityNotice === 'voice_call'
-          ? Phone
+          ? SolidPhoneSvgIcon
           : activeCapabilityNotice === 'video_call'
-            ? Video
+            ? SolidVideoSvgIcon
             : KeyRound;
 
   return (

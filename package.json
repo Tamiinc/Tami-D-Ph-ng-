@@ -9,7 +9,7 @@
     "start": "node server.js",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test": "tsx tests/callSystemVerification.ts && tsx tests/accountLifecycleVerification.ts"
+    "test": "tsx tests/callSystemVerification.ts && tsx tests/accountLifecycleVerification.ts && tsx tests/maintenanceSystemVerification.ts"
   },
   "dependencies": {
     "@google/genai": "^3.6.1",

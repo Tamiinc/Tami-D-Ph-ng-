@@ -35,6 +35,8 @@ interface ProfileHeaderHeroProps {
   followingCount: number;
   onEditAvatar: () => void;
   onEditCover: () => void;
+  onViewAvatar?: () => void;
+  onViewCover?: () => void;
   onOpenFollowers: () => void;
   onOpenFollowing: () => void;
   aliasEditOpen: boolean;
@@ -61,6 +63,8 @@ export function ProfileHeaderHero({
   followingCount,
   onEditAvatar,
   onEditCover,
+  onViewAvatar,
+  onViewCover,
   onOpenFollowers,
   onOpenFollowing,
   aliasEditOpen,
@@ -87,12 +91,30 @@ export function ProfileHeaderHero({
   return (
     <GlassCard padding="none" className="overflow-visible">
       {/* Cover Image Banner */}
-      <div className="relative h-44 sm:h-60 rounded-t-3xl overflow-hidden bg-gradient-to-br from-[#1f2433] via-[#262b3d] to-[#1a1d28] dark:from-[#161923] dark:to-[#222738]">
+      <div
+        onClick={profile.coverUrl && onViewCover ? onViewCover : undefined}
+        onKeyDown={
+          profile.coverUrl && onViewCover
+            ? (e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  onViewCover();
+                }
+              }
+            : undefined
+        }
+        role={profile.coverUrl && onViewCover ? 'button' : undefined}
+        tabIndex={profile.coverUrl && onViewCover ? 0 : undefined}
+        aria-label={profile.coverUrl && onViewCover ? `Xem ảnh bìa của ${displayName}` : undefined}
+        className={`relative h-44 sm:h-60 rounded-t-3xl overflow-hidden bg-gradient-to-br from-[#1f2433] via-[#262b3d] to-[#1a1d28] dark:from-[#161923] dark:to-[#222738] ${
+          profile.coverUrl && onViewCover ? 'cursor-pointer group' : ''
+        }`}
+      >
         {profile.coverUrl ? (
           <SmartImage
             src={profile.coverUrl}
             alt={displayName}
-            className="w-full h-full object-cover"
+            className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.015]"
             fallbackLabel={displayName}
           />
         ) : (
@@ -103,8 +125,11 @@ export function ProfileHeaderHero({
         {isOwner && isAuthenticated && (
           <button
             type="button"
-            onClick={onEditCover}
-            className="absolute top-3.5 right-3.5 min-h-[36px] px-3.5 rounded-full bg-black/55 backdrop-blur-md border border-white/25 text-white text-xs font-bold inline-flex items-center gap-1.5 hover:bg-black/75 transition-all active:scale-95"
+            onClick={(e) => {
+              e.stopPropagation();
+              onEditCover();
+            }}
+            className="absolute top-3.5 right-3.5 z-10 min-h-[36px] px-3.5 rounded-full bg-black/55 backdrop-blur-md border border-white/25 text-white text-xs font-bold inline-flex items-center gap-1.5 hover:bg-black/75 transition-all active:scale-95"
           >
             <Camera strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5" />
             <span>{profile.coverUrl ? 'Chỉnh sửa ảnh bìa' : 'Thêm ảnh bìa'}</span>
@@ -116,21 +141,42 @@ export function ProfileHeaderHero({
       <div className="px-4 pb-5 pt-0 sm:px-6 sm:pb-6">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 -mt-12 sm:-mt-16 mb-4 relative z-10">
           <div className="relative inline-block w-fit">
-            <Avatar
-              src={profile.avatarUrl}
-              name={displayName}
-              size="xl"
-              className="w-24 h-24 sm:w-28 sm:h-28 ring-4 ring-[var(--tami-canvas)]"
-              showStatus={presence.status !== 'unknown'}
-              isOnline={presence.status === 'online'}
-            />
+            {profile.avatarUrl && onViewAvatar ? (
+              <button
+                type="button"
+                onClick={onViewAvatar}
+                aria-label={`Xem ảnh đại diện của ${displayName}`}
+                className="group relative rounded-full cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FF6500] transition-transform active:scale-[0.98]"
+              >
+                <Avatar
+                  src={profile.avatarUrl}
+                  name={displayName}
+                  size="xl"
+                  className="w-24 h-24 sm:w-28 sm:h-28 ring-4 ring-[var(--tami-canvas)] group-hover:brightness-105 transition-all"
+                  showStatus={presence.status !== 'unknown'}
+                  isOnline={presence.status === 'online'}
+                />
+              </button>
+            ) : (
+              <Avatar
+                src={profile.avatarUrl}
+                name={displayName}
+                size="xl"
+                className="w-24 h-24 sm:w-28 sm:h-28 ring-4 ring-[var(--tami-canvas)]"
+                showStatus={presence.status !== 'unknown'}
+                isOnline={presence.status === 'online'}
+              />
+            )}
             {isOwner && isAuthenticated && (
               <button
                 type="button"
-                onClick={onEditAvatar}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onEditAvatar();
+                }}
                 aria-label="Thay đổi ảnh đại diện"
                 title="Thay đổi ảnh đại diện"
-                className="absolute bottom-0.5 right-0.5 w-8 h-8 rounded-full tami-gradient text-white ring-2 ring-[var(--tami-canvas)] flex items-center justify-center shadow-lg hover:scale-105 active:scale-95 transition-transform"
+                className="absolute bottom-0.5 right-0.5 z-20 w-8 h-8 rounded-full tami-gradient text-white ring-2 ring-[var(--tami-canvas)] flex items-center justify-center shadow-lg hover:scale-105 active:scale-95 transition-transform"
               >
                 <Camera strokeWidth={TAMI_ICON_STROKE} className="w-4 h-4" />
               </button>

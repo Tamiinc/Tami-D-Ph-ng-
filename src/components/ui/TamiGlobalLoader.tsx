@@ -4,7 +4,7 @@ import { Maximize2, Minimize2 } from 'lucide-react';
 const INTRO_FADE_START_MS = 4520;
 const INTRO_TOTAL_DURATION_MS = 5000;
 
-export function TamiGlobalLoader() {
+export function TamiGlobalLoader({ onComplete }: { onComplete?: () => void } = {}) {
   const [playing, setPlaying] = useState(false);
   const [introPhase, setIntroPhase] = useState<'brand' | 'fading' | 'done'>('brand');
   const [isFullscreen, setIsFullscreen] = useState<boolean>(() =>
@@ -28,6 +28,7 @@ export function TamiGlobalLoader() {
 
     if (prefersReducedMotion) {
       setIntroPhase('done');
+      onComplete?.();
       return;
     }
 
@@ -41,6 +42,7 @@ export function TamiGlobalLoader() {
 
     const tDone = window.setTimeout(() => {
       setIntroPhase('done');
+      onComplete?.();
     }, INTRO_TOTAL_DURATION_MS);
 
     return () => {
@@ -48,7 +50,7 @@ export function TamiGlobalLoader() {
       window.clearTimeout(tFade);
       window.clearTimeout(tDone);
     };
-  }, []);
+  }, [onComplete]);
 
   const handleToggleFullscreen = async (e: React.MouseEvent<HTMLButtonElement>) => {
     e.stopPropagation();

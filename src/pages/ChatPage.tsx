@@ -20,7 +20,6 @@ import {
   Heart,
   History,
   Image as ImageIcon,
-  Info,
   KeyRound,
   Lock,
   Maximize2,
@@ -28,13 +27,9 @@ import {
   MessageSquare,
   Mic,
   Monitor,
-  MoreVertical,
-  Palette,
-  PanelRight,
   Paperclip,
   Pause,
   Pencil,
-  Phone,
   PhoneIncoming,
   PhoneMissed,
   PhoneOutgoing,
@@ -48,7 +43,6 @@ import {
   Search,
   Shield,
   ShieldCheck,
-  SlidersHorizontal,
   Smile,
   Sparkles,
   Square,
@@ -62,8 +56,6 @@ import {
   UserMinus,
   UserX,
   Users,
-  Video,
-  FolderOpen,
   Wallpaper,
   X,
 } from 'lucide-react';
@@ -105,6 +97,8 @@ import { TamiGradientSpinner } from '@/src/components/ui/TamiGradientSpinner';
 import {
   CallOutlineSvgIcon,
   PresenceSvgBadge,
+  SolidPhoneSvgIcon,
+  SolidVideoSvgIcon,
   TAMI_ICON_STROKE,
   VerifiedGradientBadge,
 } from '@/src/components/ui/TamiIcons';
@@ -1169,7 +1163,6 @@ export function ChatPage() {
   const [pinnedExpanded, setPinnedExpanded] = useState(false);
   const [typingUsers, setTypingUsers] = useState<TypingUserState[]>([]);
   const [disappearingModalOpen, setDisappearingModalOpen] = useState(false);
-  const [chatMenuOpen, setChatMenuOpen] = useState(false);
   const [bubbleStyleModalOpen, setBubbleStyleModalOpen] = useState(false);
   const [lockModalState, setLockModalState] = useState<{
     open: boolean;
@@ -1269,29 +1262,7 @@ export function ChatPage() {
   const replaceSentInputRef = useRef<HTMLInputElement | null>(null);
   const replacingSentMsgRef = useRef<ChatMessage | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
-  const chatMenuRef = useRef<HTMLDivElement | null>(null);
   const attachMenuRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    if (!chatMenuOpen) return;
-    const handleOutside = (e: MouseEvent | TouchEvent) => {
-      const target = e.target as Node | null;
-      if (chatMenuRef.current && target && !chatMenuRef.current.contains(target)) {
-        setChatMenuOpen(false);
-      }
-    };
-    const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setChatMenuOpen(false);
-    };
-    document.addEventListener('mousedown', handleOutside);
-    document.addEventListener('touchstart', handleOutside);
-    document.addEventListener('keydown', handleEsc);
-    return () => {
-      document.removeEventListener('mousedown', handleOutside);
-      document.removeEventListener('touchstart', handleOutside);
-      document.removeEventListener('keydown', handleEsc);
-    };
-  }, [chatMenuOpen]);
 
   useEffect(() => {
     if (!attachMenuOpen) return;
@@ -2840,7 +2811,7 @@ export function ChatPage() {
                 {callHistory.length === 0 ? (
                   <div className="p-6">
                     <EmptyState
-                      icon={<Phone strokeWidth={TAMI_ICON_STROKE} className="w-5 h-5" />}
+                      icon={<SolidPhoneSvgIcon size={20} />}
                       title="Chưa có cuộc gọi"
                       description="Lịch sử các cuộc gọi thoại và video sẽ hiển thị ở đây."
                     />
@@ -2902,9 +2873,9 @@ export function ChatPage() {
                             }
                           }}
                           title="Gọi lại"
-                          className="w-9 h-9 rounded-full bg-white/5 hover:bg-white/10 active:scale-95 text-emerald-400 flex items-center justify-center shrink-0 border border-white/10 transition-transform"
+                          className="p-2 bg-transparent border-0 rounded-none active:scale-90 text-emerald-400 hover:text-emerald-300 flex items-center justify-center shrink-0 transition-transform"
                         >
-                          <Phone strokeWidth={TAMI_ICON_STROKE} className="w-4 h-4" />
+                          <SolidPhoneSvgIcon size={17} />
                         </button>
                       </div>
                     );
@@ -3153,9 +3124,9 @@ export function ChatPage() {
                                 void startCall(peer.id, peerDisplayName, false, undefined, peer.avatarUrl)
                               }
                               aria-label={`Gọi thoại cho ${peerDisplayName}`}
-                              className="w-8 h-8 rounded-full tami-glass-subtle flex items-center justify-center text-[var(--tami-text-secondary)] hover:text-[var(--tami-text-primary)]"
+                              className="p-1.5 bg-transparent border-0 rounded-none flex items-center justify-center text-[var(--tami-text-secondary)] hover:text-[var(--tami-text-primary)] transition-transform active:scale-90"
                             >
-                              <Phone strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5" />
+                              <SolidPhoneSvgIcon size={16} />
                             </button>
                             <button
                               type="button"
@@ -3207,9 +3178,9 @@ export function ChatPage() {
                       setMessageSearchOpen(false);
                     }}
                     aria-label={dict.chat.backToList}
-                    className="lg:hidden w-10 h-10 rounded-full bg-white/[0.07] hover:bg-white/[0.13] border border-white/[0.10] flex items-center justify-center text-[#F4F6FB] shrink-0 transition-transform active:scale-95"
+                    className="lg:hidden p-2 bg-transparent border-0 rounded-none flex items-center justify-center text-[#F4F6FB] hover:text-white shrink-0 transition-transform active:scale-90"
                   >
-                    <ArrowLeft strokeWidth={TAMI_ICON_STROKE} className="w-4 h-4" />
+                    <ArrowLeft strokeWidth={TAMI_ICON_STROKE} className="w-5 h-5" />
                   </button>
                   <button
                     type="button"
@@ -3283,302 +3254,28 @@ export function ChatPage() {
                   </button>
                 </div>
 
-                {/* Tidy Right Actions: Search, Call, Video, Info Panel, More Options */}
-                <div className="flex items-center gap-1.5 shrink-0">
+                {/* Right Actions: Bare Voice Call & Video Call Icons */}
+                <div className="flex items-center gap-3 sm:gap-4 shrink-0">
                   {!isActiveBlocked && (
                     <>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setContactInfoOpen(false);
-                          setMessageSearchOpen((v) => !v);
-                        }}
-                        aria-label="Tìm tin nhắn trong hội thoại"
-                        title="Tìm tin nhắn trong hội thoại"
-                        className={`w-9 h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center border transition-all hover:scale-105 active:scale-95 ${
-                          messageSearchOpen
-                            ? 'tami-gradient text-white border-white/25'
-                            : 'bg-white/[0.07] hover:bg-white/[0.13] border-white/[0.09] text-[#B8BFD0] hover:text-white'
-                        }`}
-                      >
-                        <Search strokeWidth={TAMI_ICON_STROKE} className="w-[17px] h-[17px]" />
-                      </button>
                       <button
                         type="button"
                         onClick={() => triggerCall(false)}
                         aria-label={dict.chat.voiceCallButton}
                         title={dict.chat.voiceCallButton}
-                        className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white/[0.07] hover:bg-white/[0.13] border border-white/[0.09] text-[#B8BFD0] hover:text-white flex items-center justify-center transition-all hover:scale-105 active:scale-95"
+                        className="p-2 bg-transparent border-0 rounded-none text-[#F4F6FB] hover:text-white flex items-center justify-center transition-transform hover:scale-105 active:scale-90"
                       >
-                        <Phone strokeWidth={TAMI_ICON_STROKE} className="w-[17px] h-[17px]" />
+                        <SolidPhoneSvgIcon size={20} />
                       </button>
                       <button
                         type="button"
                         onClick={() => triggerCall(true)}
                         aria-label={dict.chat.videoCallButton}
                         title={dict.chat.videoCallButton}
-                        className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-white/[0.07] hover:bg-white/[0.13] border border-white/[0.09] text-[#B8BFD0] hover:text-white flex items-center justify-center transition-all hover:scale-105 active:scale-95"
+                        className="p-2 bg-transparent border-0 rounded-none text-[#F4F6FB] hover:text-white flex items-center justify-center transition-transform hover:scale-105 active:scale-90"
                       >
-                        <Video strokeWidth={TAMI_ICON_STROKE} className="w-[17px] h-[17px]" />
+                        <SolidVideoSvgIcon size={22} />
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setMessageSearchOpen(false);
-                          setContactInfoOpen((v) => !v);
-                        }}
-                        aria-label="Thông tin liên hệ & hội thoại"
-                        title="Thông tin liên hệ & hội thoại"
-                        className={`w-9 h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center border transition-all hover:scale-105 active:scale-95 ${
-                          contactInfoOpen
-                            ? 'tami-gradient text-white border-white/25'
-                            : 'bg-white/[0.07] hover:bg-white/[0.13] border-white/[0.09] text-[#B8BFD0] hover:text-white'
-                        }`}
-                      >
-                        <PanelRight strokeWidth={TAMI_ICON_STROKE} className="w-[17px] h-[17px]" />
-                      </button>
-                      <div ref={chatMenuRef} className="relative">
-                        <button
-                          type="button"
-                          onClick={() => setChatMenuOpen((v) => !v)}
-                          aria-label="Tùy chọn cuộc trò chuyện"
-                          title="Tùy chọn cuộc trò chuyện"
-                          className={`w-9 h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center border transition-all hover:scale-105 active:scale-95 ${
-                            chatMenuOpen
-                              ? 'tami-gradient text-white border-white/25'
-                              : 'bg-white/[0.07] hover:bg-white/[0.13] border-white/[0.09] text-[#B8BFD0] hover:text-white'
-                          }`}
-                        >
-                          <MoreVertical strokeWidth={TAMI_ICON_STROKE} className="w-[17px] h-[17px]" />
-                        </button>
-
-                        {chatMenuOpen && (
-                          <>
-                            {/* Desktop Dropdown (Strict Dark Mode) */}
-                            <div className="hidden sm:block absolute right-0 top-full mt-2 w-64 rounded-2xl bg-[#161923]/98 backdrop-blur-2xl shadow-2xl border border-white/[0.10] p-1.5 z-50 space-y-1">
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setChatMenuOpen(false);
-                                  setMessageSearchOpen(false);
-                                  setContactInfoOpen(true);
-                                }}
-                                className="w-full px-3 py-2.5 rounded-xl hover:bg-white/[0.07] text-xs font-bold text-[#F4F6FB] flex items-center gap-2.5 text-left transition-colors"
-                              >
-                                <span className="w-7 h-7 rounded-full bg-[#FF6500]/18 flex items-center justify-center text-[#FB923C] shrink-0">
-                                  <Info strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5" />
-                                </span>
-                                <span>Thông tin người liên hệ & Chat</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setChatMenuOpen(false);
-                                  setContactInfoOpen(false);
-                                  setMessageSearchOpen(true);
-                                }}
-                                className="w-full px-3 py-2.5 rounded-xl hover:bg-white/[0.07] text-xs font-bold text-[#F4F6FB] flex items-center gap-2.5 text-left transition-colors"
-                              >
-                                <span className="w-7 h-7 rounded-full bg-sky-500/18 flex items-center justify-center text-sky-400 shrink-0">
-                                  <Search strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5" />
-                                </span>
-                                <span>Tìm tin nhắn trong hội thoại</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setChatMenuOpen(false);
-                                  setDocumentsInitialTab('all');
-                                  setDocumentsModalOpen(true);
-                                }}
-                                className="w-full px-3 py-2.5 rounded-xl hover:bg-white/[0.07] text-xs font-bold text-[#F4F6FB] flex items-center gap-2.5 text-left transition-colors"
-                              >
-                                <span className="w-7 h-7 rounded-full bg-purple-500/18 flex items-center justify-center text-purple-400 shrink-0">
-                                  <FolderOpen strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5" />
-                                </span>
-                                <span>Ảnh, video, liên kết & tài liệu</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setChatMenuOpen(false);
-                                  setWallpaperMenuOpen(true);
-                                }}
-                                className="w-full px-3 py-2.5 rounded-xl hover:bg-white/[0.07] text-xs font-bold text-[#F4F6FB] flex items-center gap-2.5 text-left transition-colors"
-                              >
-                                <span className="w-7 h-7 rounded-full bg-indigo-500/18 flex items-center justify-center text-indigo-400 shrink-0">
-                                  <Wallpaper strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5" />
-                                </span>
-                                <span>Đổi hình nền cuộc trò chuyện</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setChatMenuOpen(false);
-                                  setBubbleStyleModalOpen(true);
-                                }}
-                                className="w-full px-3 py-2.5 rounded-xl hover:bg-white/[0.07] text-xs font-bold text-[#F4F6FB] flex items-center gap-2.5 text-left transition-colors"
-                              >
-                                <span className="w-7 h-7 rounded-full tami-gradient flex items-center justify-center text-white shrink-0">
-                                  <Palette strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5" />
-                                </span>
-                                <span>Đổi kiểu bong bóng tin nhắn</span>
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setChatMenuOpen(false);
-                                  setDisappearingModalOpen(true);
-                                }}
-                                className="w-full px-3 py-2.5 rounded-xl hover:bg-white/[0.07] text-xs font-bold text-[#F4F6FB] flex items-center gap-2.5 text-left transition-colors"
-                              >
-                                <span className="w-7 h-7 rounded-full bg-amber-500/18 flex items-center justify-center text-amber-400 shrink-0">
-                                  <Timer strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5" />
-                                </span>
-                                <span>Tin nhắn tự hủy</span>
-                              </button>
-                              {activeConversation.isGroup && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setChatMenuOpen(false);
-                                    setGroupModalOpen(true);
-                                  }}
-                                  className="w-full px-3 py-2.5 rounded-xl hover:bg-white/[0.07] text-xs font-bold text-[#F4F6FB] flex items-center gap-2.5 text-left transition-colors"
-                                >
-                                  <span className="w-7 h-7 rounded-full bg-orange-500/18 flex items-center justify-center text-orange-400 shrink-0">
-                                    <Users strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5" />
-                                  </span>
-                                  <span>Quản lý nhóm & Thành viên</span>
-                                </button>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setChatMenuOpen(false);
-                                  setChatSettingsModalOpen(true);
-                                }}
-                                className="w-full px-3 py-2.5 rounded-xl hover:bg-white/[0.07] text-xs font-bold text-[#F4F6FB] flex items-center gap-2.5 text-left transition-colors"
-                              >
-                                <span className="w-7 h-7 rounded-full bg-teal-500/18 flex items-center justify-center text-teal-400 shrink-0">
-                                  <SlidersHorizontal strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5" />
-                                </span>
-                                <span>Cài đặt & Bảo mật chat</span>
-                              </button>
-                            </div>
-
-                            {/* Mobile Bottom Sheet (Strict Dark Mode) */}
-                            <div
-                              onClick={() => setChatMenuOpen(false)}
-                              className="sm:hidden fixed inset-0 z-[95] bg-black/65 backdrop-blur-sm flex items-end justify-center p-3 pb-6"
-                            >
-                              <div
-                                onClick={(e) => e.stopPropagation()}
-                                className="w-full max-w-md rounded-3xl bg-[#161923]/98 backdrop-blur-2xl border border-white/[0.10] shadow-2xl p-3 space-y-1.5"
-                              >
-                                <div className="w-10 h-1 rounded-full bg-white/25 mx-auto mb-2" />
-                                <p className="px-2 pb-1 text-xs font-bold text-[#8E96A8] uppercase tracking-wider">
-                                  Tùy chọn cuộc trò chuyện
-                                </p>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setChatMenuOpen(false);
-                                    setMessageSearchOpen(false);
-                                    setContactInfoOpen(true);
-                                  }}
-                                  className="w-full px-3.5 py-3 rounded-2xl hover:bg-white/[0.07] text-sm font-bold text-[#F4F6FB] flex items-center gap-3 text-left"
-                                >
-                                  <span className="w-8 h-8 rounded-full bg-[#FF6500]/18 flex items-center justify-center text-[#FB923C] shrink-0">
-                                    <Info strokeWidth={TAMI_ICON_STROKE} className="w-4 h-4" />
-                                  </span>
-                                  <span>Thông tin người liên hệ & Chat</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setChatMenuOpen(false);
-                                    setContactInfoOpen(false);
-                                    setMessageSearchOpen(true);
-                                  }}
-                                  className="w-full px-3.5 py-3 rounded-2xl hover:bg-white/[0.07] text-sm font-bold text-[#F4F6FB] flex items-center gap-3 text-left"
-                                >
-                                  <span className="w-8 h-8 rounded-full bg-sky-500/18 flex items-center justify-center text-sky-400 shrink-0">
-                                    <Search strokeWidth={TAMI_ICON_STROKE} className="w-4 h-4" />
-                                  </span>
-                                  <span>Tìm tin nhắn trong hội thoại</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setChatMenuOpen(false);
-                                    setDocumentsInitialTab('all');
-                                    setDocumentsModalOpen(true);
-                                  }}
-                                  className="w-full px-3.5 py-3 rounded-2xl hover:bg-white/[0.07] text-sm font-bold text-[#F4F6FB] flex items-center gap-3 text-left"
-                                >
-                                  <span className="w-8 h-8 rounded-full bg-purple-500/18 flex items-center justify-center text-purple-400 shrink-0">
-                                    <FolderOpen strokeWidth={TAMI_ICON_STROKE} className="w-4 h-4" />
-                                  </span>
-                                  <span>Ảnh, video, liên kết & tài liệu</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setChatMenuOpen(false);
-                                    setWallpaperMenuOpen(true);
-                                  }}
-                                  className="w-full px-3.5 py-3 rounded-2xl hover:bg-white/[0.07] text-sm font-bold text-[#F4F6FB] flex items-center gap-3 text-left"
-                                >
-                                  <span className="w-8 h-8 rounded-full bg-indigo-500/18 flex items-center justify-center text-indigo-400 shrink-0">
-                                    <Wallpaper strokeWidth={TAMI_ICON_STROKE} className="w-4 h-4" />
-                                  </span>
-                                  <span>Đổi hình nền cuộc trò chuyện</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setChatMenuOpen(false);
-                                    setBubbleStyleModalOpen(true);
-                                  }}
-                                  className="w-full px-3.5 py-3 rounded-2xl hover:bg-white/[0.07] text-sm font-bold text-[#F4F6FB] flex items-center gap-3 text-left"
-                                >
-                                  <span className="w-8 h-8 rounded-full tami-gradient flex items-center justify-center text-white shrink-0">
-                                    <Palette strokeWidth={TAMI_ICON_STROKE} className="w-4 h-4" />
-                                  </span>
-                                  <span>Đổi kiểu bong bóng tin nhắn</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setChatMenuOpen(false);
-                                    setDisappearingModalOpen(true);
-                                  }}
-                                  className="w-full px-3.5 py-3 rounded-2xl hover:bg-white/[0.07] text-sm font-bold text-[#F4F6FB] flex items-center gap-3 text-left"
-                                >
-                                  <span className="w-8 h-8 rounded-full bg-amber-500/18 flex items-center justify-center text-amber-400 shrink-0">
-                                    <Timer strokeWidth={TAMI_ICON_STROKE} className="w-4 h-4" />
-                                  </span>
-                                  <span>Tin nhắn tự hủy</span>
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setChatMenuOpen(false);
-                                    setChatSettingsModalOpen(true);
-                                  }}
-                                  className="w-full px-3.5 py-3 rounded-2xl hover:bg-white/[0.07] text-sm font-bold text-[#F4F6FB] flex items-center gap-3 text-left"
-                                >
-                                  <span className="w-8 h-8 rounded-full bg-teal-500/18 flex items-center justify-center text-teal-400 shrink-0">
-                                    <SlidersHorizontal strokeWidth={TAMI_ICON_STROKE} className="w-4 h-4" />
-                                  </span>
-                                  <span>Cài đặt & Bảo mật chat</span>
-                                </button>
-                              </div>
-                            </div>
-                          </>
-                        )}
-                      </div>
                     </>
                   )}
                 </div>
@@ -3943,11 +3640,11 @@ export function ChatPage() {
                                         </p>
                                         <div className="mt-1 flex items-center gap-1.5 text-xs">
                                           {ev.isVideo ? (
-                                            <Video
-                                              strokeWidth={TAMI_ICON_STROKE}
-                                              className={`w-3.5 h-3.5 shrink-0 ${
+                                            <SolidVideoSvgIcon
+                                              size={15}
+                                              className={
                                                 isUnanswered ? 'text-red-400' : 'text-sky-400'
-                                              }`}
+                                              }
                                             />
                                           ) : isUnanswered ? (
                                             <PhoneMissed
@@ -4672,9 +4369,9 @@ export function ChatPage() {
                           onClick={cancelVoiceRecording}
                           aria-label="Hủy ghi âm"
                           title="Hủy ghi âm"
-                          className="w-11 h-11 rounded-full shrink-0 aspect-square flex items-center justify-center bg-white/[0.08] hover:bg-white/[0.14] text-[#9CA3AF] hover:text-red-400 border border-white/10 backdrop-blur-md transition-all active:scale-95"
+                          className="p-2 bg-transparent border-0 rounded-none shrink-0 flex items-center justify-center text-[#9CA3AF] hover:text-red-400 transition-transform active:scale-90"
                         >
-                          <X strokeWidth={TAMI_ICON_STROKE} className="w-4 h-4" />
+                          <X strokeWidth={TAMI_ICON_STROKE} className="w-5 h-5" />
                         </button>
                         <div className="flex-1 min-w-0 h-11 px-4 rounded-[24px] bg-white/[0.08] border border-white/10 backdrop-blur-md flex items-center justify-between gap-3 shadow-sm">
                           <div className="flex items-center gap-2 min-w-0">
@@ -4692,9 +4389,9 @@ export function ChatPage() {
                           onClick={stopVoiceRecording}
                           aria-label="Dừng ghi âm"
                           title="Dừng ghi âm"
-                          className="w-11 h-11 rounded-full shrink-0 aspect-square flex items-center justify-center bg-red-600 hover:bg-red-700 active:scale-95 text-white shadow-md shadow-red-600/25 border border-red-500/40 transition-all"
+                          className="p-2 bg-transparent border-0 rounded-none shrink-0 flex items-center justify-center active:scale-90 text-red-500 hover:text-red-400 transition-transform"
                         >
-                          <Square strokeWidth={TAMI_ICON_STROKE} className="w-4 h-4 fill-current" />
+                          <Square strokeWidth={TAMI_ICON_STROKE} className="w-5 h-5 fill-current" />
                         </button>
                       </>
                     ) : (
@@ -4704,9 +4401,9 @@ export function ChatPage() {
                           onClick={cancelVoiceRecording}
                           aria-label="Xóa bản ghi"
                           title="Xóa bản ghi"
-                          className="w-11 h-11 rounded-full shrink-0 aspect-square flex items-center justify-center bg-white/[0.08] hover:bg-white/[0.14] text-[#9CA3AF] hover:text-red-400 border border-white/10 backdrop-blur-md transition-all active:scale-95"
+                          className="p-2 bg-transparent border-0 rounded-none shrink-0 flex items-center justify-center text-[#9CA3AF] hover:text-red-400 transition-transform active:scale-90"
                         >
-                          <Trash2 strokeWidth={TAMI_ICON_STROKE} className="w-4 h-4" />
+                          <Trash2 strokeWidth={TAMI_ICON_STROKE} className="w-5 h-5" />
                         </button>
                         <div className="flex-1 min-w-0 h-11 px-3 rounded-[24px] bg-white/[0.08] border border-white/10 backdrop-blur-md flex items-center shadow-sm">
                           {recordedUrl && <audio src={recordedUrl} controls className="w-full h-8" />}
@@ -4716,9 +4413,9 @@ export function ChatPage() {
                           onClick={() => void startVoiceRecording()}
                           aria-label="Ghi lại"
                           title="Ghi lại"
-                          className="w-11 h-11 rounded-full shrink-0 aspect-square flex items-center justify-center bg-white/[0.08] hover:bg-white/[0.14] text-[#B8BFD0] hover:text-white border border-white/10 backdrop-blur-md transition-all active:scale-95"
+                          className="p-2 bg-transparent border-0 rounded-none shrink-0 flex items-center justify-center text-[#B8BFD0] hover:text-white transition-transform active:scale-90"
                         >
-                          <RotateCcw strokeWidth={TAMI_ICON_STROKE} className="w-4 h-4" />
+                          <RotateCcw strokeWidth={TAMI_ICON_STROKE} className="w-5 h-5" />
                         </button>
                         <button
                           type="button"
@@ -4726,23 +4423,20 @@ export function ChatPage() {
                           onClick={() => void sendVoiceMessage()}
                           aria-label="Gửi tin nhắn thoại"
                           title="Gửi tin nhắn thoại"
-                          className="w-11 h-11 rounded-full shrink-0 aspect-square flex items-center justify-center tami-gradient hover:brightness-110 active:scale-95 text-white shadow-[0_6px_18px_-4px_rgba(249,115,22,0.45)] border border-white/20 transition-all disabled:opacity-40"
+                          className="p-2 bg-transparent border-0 rounded-none shrink-0 flex items-center justify-center active:scale-90 text-[#FF6500] hover:text-[#FFB300] transition-transform disabled:opacity-40"
                         >
                           {isSending ? (
-                            <span className="w-6 h-6 rounded-full bg-black/25 flex items-center justify-center">
-                              <TamiGradientSpinner size={16} />
-                            </span>
+                            <TamiGradientSpinner size={18} />
                           ) : (
                             <svg
                               viewBox="0 0 24 24"
-                              width="18"
-                              height="18"
+                              width="21"
+                              height="21"
                               fill="none"
                               stroke="currentColor"
                               strokeWidth="2.2"
                               strokeLinecap="round"
                               strokeLinejoin="round"
-                              className="translate-x-[1px] -translate-y-[0.5px]"
                               aria-hidden="true"
                             >
                               <path d="m22 2-7 20-4-9-9-4Z" />
@@ -4904,28 +4598,28 @@ export function ChatPage() {
                         }}
                         aria-label="Đính kèm tệp, ảnh hoặc video"
                         title="Đính kèm tệp, ảnh, AI..."
-                        className={`w-10 h-10 sm:w-11 sm:h-11 rounded-full shrink-0 aspect-square flex items-center justify-center border backdrop-blur-md shadow-sm transition-all duration-150 active:scale-95 ${
+                        className={`p-2 bg-transparent border-0 rounded-none shrink-0 flex items-center justify-center transition-transform duration-150 active:scale-90 ${
                           attachMenuOpen
-                            ? 'tami-gradient text-white border-white/25'
-                            : 'bg-white/[0.08] hover:bg-white/[0.14] text-[#B8BFD0] hover:text-white border-white/[0.10]'
+                            ? 'text-[#FF6500]'
+                            : 'text-[#B8BFD0] hover:text-white'
                         }`}
                       >
-                        <Plus strokeWidth={TAMI_ICON_STROKE} className="w-5 h-5" />
+                        <Plus strokeWidth={TAMI_ICON_STROKE} className="w-[22px] h-[22px]" />
                       </button>
                     </div>
 
-                    {/* Quick Photo/Video button */}
+                    {/* Quick Photo/Video button (bare icon, zero circle/bg) */}
                     <button
                       type="button"
                       onClick={() => imageFileInputRef.current?.click()}
                       aria-label="Chọn ảnh hoặc video"
                       title="Chọn ảnh hoặc video"
-                      className="w-10 h-10 sm:w-11 sm:h-11 rounded-full shrink-0 aspect-square flex items-center justify-center bg-white/[0.08] hover:bg-white/[0.14] active:scale-95 text-[#B8BFD0] hover:text-white border border-white/[0.10] backdrop-blur-md shadow-sm transition-all duration-150"
+                      className="p-2 bg-transparent border-0 rounded-none shrink-0 flex items-center justify-center active:scale-90 text-[#B8BFD0] hover:text-white transition-transform duration-150"
                     >
-                      <ImageIcon strokeWidth={TAMI_ICON_STROKE} className="w-[19px] h-[19px]" />
+                      <ImageIcon strokeWidth={TAMI_ICON_STROKE} className="w-[21px] h-[21px]" />
                     </button>
 
-                    {/* Liquid Glass Auto-Resizing Pill Input + Inner Emoji/Sticker Trigger */}
+                    {/* Liquid Glass Auto-Resizing Pill Input + Bare Inner Emoji/Sticker Trigger */}
                     <div className="relative flex-1 min-w-0 flex items-center">
                       <textarea
                         ref={textareaRef}
@@ -4952,17 +4646,17 @@ export function ChatPage() {
                         }}
                         aria-label="Emoji và Sticker"
                         title="Emoji & Sticker"
-                        className={`absolute right-1.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full flex items-center justify-center transition-colors ${
+                        className={`absolute right-2.5 top-1/2 -translate-y-1/2 p-1 bg-transparent border-0 rounded-none flex items-center justify-center transition-colors ${
                           pickerOpen
-                            ? 'text-[#FFB300] bg-white/15'
-                            : 'text-[#8E96A8] hover:text-white hover:bg-white/10'
+                            ? 'text-[#FFB300]'
+                            : 'text-[#8E96A8] hover:text-white'
                         }`}
                       >
-                        <Smile strokeWidth={TAMI_ICON_STROKE} className="w-[18px] h-[18px]" />
+                        <Smile strokeWidth={TAMI_ICON_STROKE} className="w-[19px] h-[19px]" />
                       </button>
                     </div>
 
-                    {/* Right Action: Send/Save button when active, Voice Mic when empty */}
+                    {/* Right Action: Bare Send/Save icon when active, Bare Voice Mic icon when empty */}
                     {isSending || Boolean(messageInput.trim()) || pendingAttachments.length > 0 ? (
                       <button
                         type="submit"
@@ -4971,25 +4665,22 @@ export function ChatPage() {
                         }
                         aria-label={editingMessageTarget ? 'Lưu chỉnh sửa' : dict.chat.sendButton}
                         title={editingMessageTarget ? 'Lưu chỉnh sửa' : dict.chat.sendButton}
-                        className="w-10 h-10 sm:w-11 sm:h-11 rounded-full shrink-0 aspect-square flex items-center justify-center tami-gradient hover:brightness-110 active:scale-95 text-white shadow-[0_6px_18px_-4px_rgba(249,115,22,0.45)] border border-white/20 cursor-pointer transition-all duration-150 disabled:opacity-50"
+                        className="p-2 bg-transparent border-0 rounded-none shrink-0 flex items-center justify-center active:scale-90 text-[#FF6500] hover:text-[#FFB300] cursor-pointer transition-transform duration-150 disabled:opacity-50"
                       >
                         {isSending ? (
-                          <span className="w-6 h-6 rounded-full bg-black/25 flex items-center justify-center">
-                            <TamiGradientSpinner size={16} />
-                          </span>
+                          <TamiGradientSpinner size={18} />
                         ) : editingMessageTarget ? (
-                          <Check strokeWidth={TAMI_ICON_STROKE} className="w-5 h-5" />
+                          <Check strokeWidth={TAMI_ICON_STROKE} className="w-[21px] h-[21px]" />
                         ) : (
                           <svg
                             viewBox="0 0 24 24"
-                            width="18"
-                            height="18"
+                            width="21"
+                            height="21"
                             fill="none"
                             stroke="currentColor"
                             strokeWidth="2.2"
                             strokeLinecap="round"
                             strokeLinejoin="round"
-                            className="translate-x-[1px] -translate-y-[0.5px]"
                             aria-hidden="true"
                           >
                             <path d="m22 2-7 20-4-9-9-4Z" />
@@ -5003,9 +4694,9 @@ export function ChatPage() {
                         onClick={() => void startVoiceRecording()}
                         aria-label="Ghi âm tin nhắn thoại"
                         title="Ghi âm tin nhắn thoại"
-                        className="w-10 h-10 sm:w-11 sm:h-11 rounded-full shrink-0 aspect-square flex items-center justify-center bg-white/[0.08] hover:bg-white/[0.14] active:scale-95 text-[#B8BFD0] hover:text-[#FB923C] border border-white/[0.10] backdrop-blur-md shadow-sm transition-all duration-150"
+                        className="p-2 bg-transparent border-0 rounded-none shrink-0 flex items-center justify-center active:scale-90 text-[#B8BFD0] hover:text-[#FB923C] transition-transform duration-150"
                       >
-                        <Mic strokeWidth={TAMI_ICON_STROKE} className="w-[19px] h-[19px]" />
+                        <Mic strokeWidth={TAMI_ICON_STROKE} className="w-[21px] h-[21px]" />
                       </button>
                     )}
                   </form>

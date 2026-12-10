@@ -13,17 +13,19 @@ import {
   MoreHorizontal,
   Pencil,
   PenSquare,
-  Phone,
   Settings,
   Share2,
   ShieldCheck,
   Trash2,
   UserCheck,
   UserPlus,
-  Video,
 } from 'lucide-react';
 import { GradientButton } from '@/src/components/ui/GradientButton';
-import { TAMI_ICON_STROKE } from '@/src/components/ui/TamiIcons';
+import {
+  SolidPhoneSvgIcon,
+  SolidVideoSvgIcon,
+  TAMI_ICON_STROKE,
+} from '@/src/components/ui/TamiIcons';
 import type { BusinessAdminRole, UserProfile } from '@/src/types/tami';
 
 interface ProfileActionButtonsProps {
@@ -189,7 +191,7 @@ export function ProfileActionButtons({
             title="Gọi thoại"
             className="w-9 h-9 rounded-full tami-glass-subtle text-[var(--tami-text-secondary)] hover:text-[var(--tami-text-primary)] flex items-center justify-center transition-colors"
           >
-            <Phone strokeWidth={TAMI_ICON_STROKE} className="w-4 h-4" />
+            <SolidPhoneSvgIcon size={16} className="w-4 h-4" />
           </button>
 
           <button
@@ -199,7 +201,7 @@ export function ProfileActionButtons({
             title="Gọi video"
             className="w-9 h-9 rounded-full tami-glass-subtle text-[var(--tami-text-secondary)] hover:text-[var(--tami-text-primary)] flex items-center justify-center transition-colors"
           >
-            <Video strokeWidth={TAMI_ICON_STROKE} className="w-4 h-4" />
+            <SolidVideoSvgIcon size={17} className="w-4 h-4" />
           </button>
         </>
       )}

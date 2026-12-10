@@ -5,19 +5,22 @@ import {
   KeyRound,
   Loader2,
   MessageCircle,
-  Phone,
   RefreshCw,
   Search,
   UserPlus,
   UserRound,
   Users,
-  Video,
   X,
 } from 'lucide-react';
 import { Modal } from '@/src/components/ui/Modal';
 import { Avatar } from '@/src/components/ui/Avatar';
 import { GradientButton } from '@/src/components/ui/GradientButton';
-import { PresenceSvgBadge, TAMI_ICON_STROKE } from '@/src/components/ui/TamiIcons';
+import {
+  PresenceSvgBadge,
+  SolidPhoneSvgIcon,
+  SolidVideoSvgIcon,
+  TAMI_ICON_STROKE,
+} from '@/src/components/ui/TamiIcons';
 import { searchRegisteredUsersDetailed } from '@/src/lib/firebase/authService';
 import {
   formatLastSeenLabel,
@@ -127,7 +130,7 @@ function DiscoveredUserRow({
             aria-label={`Gọi thoại cho ${user.name}`}
             className="w-8 h-8 rounded-xl tami-glass-subtle text-[var(--tami-text-secondary)] hover:text-[var(--tami-text-primary)] inline-flex items-center justify-center transition-colors"
           >
-            <Phone strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5" />
+            <SolidPhoneSvgIcon size={15} className="w-3.5 h-3.5" />
           </button>
           <button
             type="button"
@@ -137,7 +140,7 @@ function DiscoveredUserRow({
             aria-label={`Gọi video cho ${user.name}`}
             className="w-8 h-8 rounded-xl tami-glass-subtle text-[var(--tami-text-secondary)] hover:text-[var(--tami-text-primary)] inline-flex items-center justify-center transition-colors"
           >
-            <Video strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5" />
+            <SolidVideoSvgIcon size={16} className="w-3.5 h-3.5" />
           </button>
           <button
             type="button"

@@ -245,6 +245,7 @@ export interface UserProfile {
   publicPhone?: string;
   showPhoneTo?: 'everyone' | 'followers' | 'nobody';
   allowEmailSearch?: boolean;
+  protectProfileMedia?: boolean;
   publicKeyJwk?: JsonWebKey;
   account_id?: string;
   account_status?: AccountLifecycleStatus;

@@ -45,12 +45,12 @@ export interface LiquidGlassSettings {
 }
 
 export const DEFAULT_DOCK_GLASS_SETTINGS: DockGlassSettings = {
-  opacity: 52,
-  blur: 18,
-  glassIntensity: 68,
-  dispersion: 72,
-  edgeWidth: 3,
-  lightingIntensity: 65,
+  opacity: 34,
+  blur: 10,
+  glassIntensity: 96,
+  dispersion: 92,
+  edgeWidth: 5,
+  lightingIntensity: 88,
 };
 
 export const DEFAULT_SYSTEM_GLASS_SETTINGS: SystemGlassSettings = {
@@ -68,7 +68,7 @@ export const DEFAULT_LIQUID_GLASS_SETTINGS: LiquidGlassSettings = {
   system: { ...DEFAULT_SYSTEM_GLASS_SETTINGS },
 };
 
-const STORAGE_KEY = 'tami_chat_liquid_glass_prismatic_v2';
+const STORAGE_KEY = 'tami_chat_liquid_glass_prismatic_v3';
 
 function clamp(value: number, min: number, max: number): number {
   if (!Number.isFinite(value)) return min;

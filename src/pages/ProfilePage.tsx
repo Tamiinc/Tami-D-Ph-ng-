@@ -32,6 +32,7 @@ import { ProfileMediaTab } from '@/src/components/profile/ProfileMediaTab';
 import { ProfileEventsTab } from '@/src/components/profile/ProfileEventsTab';
 import { ProfileEditModal } from '@/src/components/profile/ProfileEditModal';
 import { ProfileShareModal } from '@/src/components/profile/ProfileShareModal';
+import { ProfileProtectedMediaModal } from '@/src/components/profile/ProfileProtectedMediaModal';
 import { TAMI_ICON_STROKE, VerifiedGradientBadge } from '@/src/components/ui/TamiIcons';
 import { useAppState } from '@/src/context/AppStateContext';
 import { useLanguage } from '@/src/context/LanguageContext';
@@ -166,6 +167,7 @@ export function ProfilePage() {
   const [verificationOpen, setVerificationOpen] = useState(false);
   const [savedPostsOpen, setSavedPostsOpen] = useState(false);
   const [cropMode, setCropMode] = useState<'avatar' | 'cover' | null>(null);
+  const [mediaViewerMode, setMediaViewerMode] = useState<'avatar' | 'cover' | null>(null);
   const [followModalMode, setFollowModalMode] = useState<'followers' | 'following' | null>(null);
   const [aliasEditOpen, setAliasEditOpen] = useState(false);
   const [isCallingProfile, setIsCallingProfile] = useState(false);
@@ -194,6 +196,7 @@ export function ProfilePage() {
     setSearchQuery('');
     setShowArchivedJournals(false);
     setAliasEditOpen(false);
+    setMediaViewerMode(null);
     if (!isOtherProfile || !viewedProfileId) {
       setViewedUser(null);
       return;
@@ -627,6 +630,12 @@ export function ProfilePage() {
         followingCount={followingDisplayCount}
         onEditAvatar={() => setCropMode('avatar')}
         onEditCover={() => setCropMode('cover')}
+        onViewAvatar={() => {
+          if (profileObj.avatarUrl) setMediaViewerMode('avatar');
+        }}
+        onViewCover={() => {
+          if (profileObj.coverUrl) setMediaViewerMode('cover');
+        }}
         onOpenFollowers={() => setFollowModalMode('followers')}
         onOpenFollowing={() => setFollowModalMode('following')}
         aliasEditOpen={aliasEditOpen}
@@ -1114,6 +1123,27 @@ export function ProfilePage() {
           </div>
         </Modal>
       )}
+      {/* Profile Avatar / Cover Protected Media Viewer Modal */}
+      <ProfileProtectedMediaModal
+        open={mediaViewerMode !== null}
+        onClose={() => setMediaViewerMode(null)}
+        imageUrl={mediaViewerMode === 'cover' ? profileObj.coverUrl : profileObj.avatarUrl}
+        mediaType={mediaViewerMode || 'avatar'}
+        displayName={displayProfileName}
+        isProtected={
+          isOwner
+            ? currentUser.protectProfileMedia ??
+              (() => {
+                try {
+                  return localStorage.getItem('tami_avatar_protection') !== 'false';
+                } catch {
+                  return true;
+                }
+              })()
+            : profileObj.protectProfileMedia !== false
+        }
+        onCaptureBlockedNotice={(msg) => pushToast(msg, 'warning')}
+      />
     </motion.div>
   );
 }

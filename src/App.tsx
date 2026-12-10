@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useEffect } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { MotionConfig } from 'motion/react';
 import { ThemeProvider } from '@/src/context/ThemeContext';
 import { LanguageProvider } from '@/src/context/LanguageContext';
@@ -14,6 +14,7 @@ import { TamiGlobalLoader } from '@/src/components/ui/TamiGlobalLoader';
 import { ErrorBoundary } from '@/src/components/ui/ErrorBoundary';
 import { TamiGradientSpinner } from '@/src/components/ui/TamiGradientSpinner';
 import { AccountLifecycleGateModal } from '@/src/components/auth/AccountLifecycleGateModal';
+import { MaintenanceSystemGate } from '@/src/components/maintenance/MaintenanceSystemGate';
 import { detectPlatform } from '@/src/lib/platform/platformDetection';
 import { ChatPage } from '@/src/pages/ChatPage';
 
@@ -45,8 +46,12 @@ function RouteSkeletonFallback() {
   );
 }
 
-function TamiRouter() {
-  const { route } = useAppState();
+function TamiRouter({ onChatReadyChange }: { onChatReadyChange?: (ready: boolean) => void }) {
+  const { route, isAuthLoading } = useAppState();
+
+  useEffect(() => {
+    onChatReadyChange?.(route === 'chat' && !isAuthLoading);
+  }, [route, isAuthLoading, onChatReadyChange]);
 
   // Warm secondary route chunks during browser idle time so opening Settings/Calls feels instant
   useEffect(() => {
@@ -131,30 +136,38 @@ function AccountLifecycleOverlay() {
 }
 
 export default function App() {
+  const [introLoaded, setIntroLoaded] = useState(false);
+  const [inReadyChat, setInReadyChat] = useState(false);
+  const handleIntroComplete = useCallback(() => {
+    setIntroLoaded(true);
+  }, []);
+
   return (
     <MotionConfig reducedMotion="user">
-      <ThemeProvider>
-        <LanguageProvider>
-          <LiquidGlassProvider>
-            <AppStateProvider>
-              <div className="tami-ambient-canvas" aria-hidden="true">
-                <div className="tami-ambient-orb-1" />
-                <div className="tami-ambient-orb-2" />
-              </div>
-              <TamiStatusBar />
-              <AppShell>
-                <TamiRouter />
-              </AppShell>
-              <AccountLifecycleOverlay />
-              <TamiScrollbar />
-              <TamiGlobalLoader />
-              <OfflineIndicator />
-              <ToastContainer />
-              <CapabilityNoticeModal />
-            </AppStateProvider>
-          </LiquidGlassProvider>
-        </LanguageProvider>
-      </ThemeProvider>
+      <MaintenanceSystemGate canShowAnnouncement={introLoaded && inReadyChat}>
+        <ThemeProvider>
+          <LanguageProvider>
+            <LiquidGlassProvider>
+              <AppStateProvider>
+                <div className="tami-ambient-canvas" aria-hidden="true">
+                  <div className="tami-ambient-orb-1" />
+                  <div className="tami-ambient-orb-2" />
+                </div>
+                <TamiStatusBar />
+                <AppShell>
+                  <TamiRouter onChatReadyChange={setInReadyChat} />
+                </AppShell>
+                <AccountLifecycleOverlay />
+                <TamiScrollbar />
+                <TamiGlobalLoader onComplete={handleIntroComplete} />
+                <OfflineIndicator />
+                <ToastContainer />
+                <CapabilityNoticeModal />
+              </AppStateProvider>
+            </LiquidGlassProvider>
+          </LanguageProvider>
+        </ThemeProvider>
+      </MaintenanceSystemGate>
     </MotionConfig>
   );
 }
