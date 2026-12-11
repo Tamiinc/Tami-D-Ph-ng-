@@ -35,6 +35,7 @@ interface ProfileHeaderHeroProps {
   followingCount: number;
   onEditAvatar: () => void;
   onEditCover: () => void;
+  onEditBackground?: () => void;
   onViewAvatar?: () => void;
   onViewCover?: () => void;
   onOpenFollowers: () => void;
@@ -63,6 +64,7 @@ export function ProfileHeaderHero({
   followingCount,
   onEditAvatar,
   onEditCover,
+  onEditBackground,
   onViewAvatar,
   onViewCover,
   onOpenFollowers,
@@ -123,17 +125,30 @@ export function ProfileHeaderHero({
         <div className="absolute inset-0 bg-gradient-to-t from-black/65 via-black/15 to-transparent pointer-events-none" />
 
         {isOwner && isAuthenticated && (
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onEditCover();
-            }}
-            className="absolute top-3.5 right-3.5 z-10 min-h-[36px] px-3.5 rounded-full bg-black/55 backdrop-blur-md border border-white/25 text-white text-xs font-bold inline-flex items-center gap-1.5 hover:bg-black/75 transition-all active:scale-95"
-          >
-            <Camera strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5" />
-            <span>{profile.coverUrl ? 'Chỉnh sửa ảnh bìa' : 'Thêm ảnh bìa'}</span>
-          </button>
+          <div className="absolute top-3.5 right-3.5 z-10 flex flex-wrap items-center gap-2 justify-end">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onEditBackground?.();
+              }}
+              className="min-h-[36px] px-3.5 rounded-full bg-black/55 backdrop-blur-md border border-white/25 text-white text-xs font-bold inline-flex items-center gap-1.5 hover:bg-black/75 transition-all active:scale-95"
+            >
+              <Camera strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5" />
+              <span>{profile.customBackgroundUrl ? 'Đổi ảnh nền riêng' : 'Thêm ảnh nền riêng'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onEditCover();
+              }}
+              className="min-h-[36px] px-3.5 rounded-full bg-black/55 backdrop-blur-md border border-white/25 text-white text-xs font-bold inline-flex items-center gap-1.5 hover:bg-black/75 transition-all active:scale-95"
+            >
+              <Camera strokeWidth={TAMI_ICON_STROKE} className="w-3.5 h-3.5" />
+              <span>{profile.coverUrl ? 'Chỉnh sửa ảnh bìa' : 'Thêm ảnh bìa'}</span>
+            </button>
+          </div>
         )}
       </div>
 

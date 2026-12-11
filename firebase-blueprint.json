@@ -56,6 +56,14 @@
           "type": "string",
           "description": "Cloudinary (cloudinary:<public_id>) or Firebase Storage path of current cover banner for clean old-asset replacement"
         },
+        "customBackgroundUrl": {
+          "type": "string",
+          "description": "URL to custom profile background image (ảnh nền riêng)"
+        },
+        "customBackgroundStoragePath": {
+          "type": "string",
+          "description": "Firebase Storage or server storage path of custom profile background image"
+        },
         "verificationStatus": {
           "type": "string",
           "enum": ["unverified", "pending", "verified", "rejected"]
@@ -129,6 +137,8 @@
         "name": { "type": "string", "maxLength": 100 },
         "username": { "type": "string", "maxLength": 50 },
         "avatarUrl": { "type": "string" },
+        "coverUrl": { "type": "string" },
+        "customBackgroundUrl": { "type": "string", "description": "URL to custom profile background image" },
         "presencePrivacy": { "type": "string", "enum": ["everyone", "followers", "nobody"] },
         "publicPhone": { "type": ["string", "null"], "maxLength": 30 },
         "showPhoneTo": { "type": "string", "enum": ["everyone", "followers", "nobody"] },

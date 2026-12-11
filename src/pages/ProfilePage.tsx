@@ -167,7 +167,7 @@ export function ProfilePage() {
   const [shareOpen, setShareOpen] = useState(false);
   const [verificationOpen, setVerificationOpen] = useState(false);
   const [savedPostsOpen, setSavedPostsOpen] = useState(false);
-  const [cropMode, setCropMode] = useState<'avatar' | 'cover' | null>(null);
+  const [cropMode, setCropMode] = useState<'avatar' | 'cover' | 'background' | null>(null);
   const [mediaViewerMode, setMediaViewerMode] = useState<'avatar' | 'cover' | null>(null);
   const [followModalMode, setFollowModalMode] = useState<'followers' | 'following' | null>(null);
   const [aliasEditOpen, setAliasEditOpen] = useState(false);
@@ -365,34 +365,51 @@ export function ProfilePage() {
       throw new Error('Ảnh vượt quá giới hạn 20 MB.');
     }
     const oldStoragePath =
-      mode === 'avatar' ? currentUser.avatarStoragePath : currentUser.coverStoragePath;
+      mode === 'avatar'
+        ? currentUser.avatarStoragePath
+        : mode === 'cover'
+          ? currentUser.coverStoragePath
+          : currentUser.customBackgroundStoragePath;
+    const targetType = mode === 'avatar' ? 'avatar' : mode === 'cover' ? 'cover' : 'wallpaper';
     const fileName = `${mode}-${Date.now()}.jpg`;
     const res = await uploadImageToCloudinary({
       file: blob,
       fileName,
-      targetType: mode === 'avatar' ? 'avatar' : 'cover',
+      targetType,
       onProgress,
     });
     if (mode === 'avatar') {
       await updateProfile({ avatarUrl: res.secure_url, avatarStoragePath: res.storagePath });
+      pushToast('Cập nhật ảnh đại diện thành công.', 'success');
     } else if (mode === 'cover') {
       await updateProfile({ coverUrl: res.secure_url, coverStoragePath: res.storagePath });
+      pushToast('Cập nhật ảnh bìa thành công.', 'success');
+    } else if (mode === 'background') {
+      await updateProfile({ customBackgroundUrl: res.secure_url, customBackgroundStoragePath: res.storagePath });
+      pushToast('Cập nhật ảnh nền riêng thành công.', 'success');
     }
     if (oldStoragePath && oldStoragePath !== res.storagePath) {
       await deleteStorageObjectByPath(oldStoragePath);
     }
   };
 
-  const handleRemoveProfileImage = async (mode: 'avatar' | 'cover') => {
+  const handleRemoveProfileImage = async (mode: 'avatar' | 'cover' | 'background') => {
     if (!isOwner || !isAuthenticated) return;
     const oldPath =
-      mode === 'avatar' ? currentUser.avatarStoragePath : currentUser.coverStoragePath;
+      mode === 'avatar'
+        ? currentUser.avatarStoragePath
+        : mode === 'cover'
+          ? currentUser.coverStoragePath
+          : currentUser.customBackgroundStoragePath;
     if (mode === 'avatar') {
       await updateProfile({ avatarUrl: '', avatarStoragePath: '' });
       pushToast('Đã gỡ ảnh đại diện.', 'info');
-    } else {
+    } else if (mode === 'cover') {
       await updateProfile({ coverUrl: '', coverStoragePath: '' });
       pushToast('Đã gỡ ảnh bìa.', 'info');
+    } else if (mode === 'background') {
+      await updateProfile({ customBackgroundUrl: '', customBackgroundStoragePath: '' });
+      pushToast('Đã gỡ ảnh nền riêng.', 'info');
     }
     if (oldPath) {
       await deleteStorageObjectByPath(oldPath);
@@ -631,6 +648,7 @@ export function ProfilePage() {
         followingCount={followingDisplayCount}
         onEditAvatar={() => setCropMode('avatar')}
         onEditCover={() => setCropMode('cover')}
+        onEditBackground={() => setCropMode('background')}
         onViewAvatar={() => {
           if (profileObj.avatarUrl) setMediaViewerMode('avatar');
         }}
@@ -907,8 +925,14 @@ export function ProfilePage() {
       <ImageCropModal
         open={cropMode !== null}
         onClose={() => setCropMode(null)}
-        title={cropMode === 'avatar' ? 'Cập nhật ảnh đại diện' : 'Cập nhật ảnh bìa hồ sơ'}
-        aspectRatio={cropMode === 'avatar' ? 1 : 16 / 5}
+        title={
+          cropMode === 'avatar'
+            ? 'Cập nhật ảnh đại diện'
+            : cropMode === 'cover'
+              ? 'Cập nhật ảnh bìa hồ sơ'
+              : 'Cập nhật ảnh nền riêng'
+        }
+        aspectRatio={cropMode === 'avatar' ? 1 : cropMode === 'cover' ? 16 / 5 : 16 / 10}
         circleMask={cropMode === 'avatar'}
         outputWidth={cropMode === 'avatar' ? 640 : 1440}
         initialImageUrl={
@@ -916,7 +940,7 @@ export function ProfilePage() {
             ? currentUser.avatarUrl || null
             : cropMode === 'cover'
               ? currentUser.coverUrl || null
-              : null
+              : currentUser.customBackgroundUrl || null
         }
         onSaveCropped={handleSaveCroppedImage}
       />

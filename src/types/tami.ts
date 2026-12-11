@@ -225,8 +225,10 @@ export interface UserProfile {
   businessAdminUids?: string[];
   avatarUrl?: string;
   coverUrl?: string;
+  customBackgroundUrl?: string;
   avatarStoragePath?: string;
   coverStoragePath?: string;
+  customBackgroundStoragePath?: string;
   verificationStatus?: VerificationStatus;
   verificationType?: VerificationType;
   verifiedAtMs?: number;

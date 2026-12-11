@@ -64,8 +64,10 @@ const ALLOWED_USER_DOC_KEYS = new Set([
   'businessAdminUids',
   'avatarUrl',
   'coverUrl',
+  'customBackgroundUrl',
   'avatarStoragePath',
   'coverStoragePath',
+  'customBackgroundStoragePath',
   'joinedAt',
   'postsCount',
   'followersCount',
@@ -383,6 +385,7 @@ export async function syncPublicProfileDoc(profile: UserProfile): Promise<void> 
     businessAdminUids: adminUids,
     avatarUrl: profile.avatarUrl || null,
     coverUrl: profile.coverUrl || null,
+    customBackgroundUrl: profile.customBackgroundUrl || null,
     joinedAt: profile.joinedAt || '',
     postsCount: profile.postsCount ?? 0,
     followersCount: profile.followersCount ?? 0,
@@ -563,8 +566,10 @@ function mapDocToProfile(uid: string, data: any, includePrivateEmail: boolean): 
     businessAdminUids: adminUids,
     avatarUrl: data.avatarUrl || data.photoURL || undefined,
     coverUrl: data.coverUrl || undefined,
+    customBackgroundUrl: data.customBackgroundUrl || undefined,
     avatarStoragePath: typeof data.avatarStoragePath === 'string' ? data.avatarStoragePath : undefined,
     coverStoragePath: typeof data.coverStoragePath === 'string' ? data.coverStoragePath : undefined,
+    customBackgroundStoragePath: typeof data.customBackgroundStoragePath === 'string' ? data.customBackgroundStoragePath : undefined,
     verificationStatus: data.verificationStatus || 'unverified',
     verificationType: data.verificationType || undefined,
     verifiedAtMs: typeof data.verifiedAtMs === 'number' ? data.verifiedAtMs : undefined,
@@ -1290,8 +1295,10 @@ export type MutableProfilePatch = Partial<
     | 'protectProfileMedia'
     | 'avatarUrl'
     | 'coverUrl'
+    | 'customBackgroundUrl'
     | 'avatarStoragePath'
     | 'coverStoragePath'
+    | 'customBackgroundStoragePath'
   >
 >;
 
@@ -1402,11 +1409,17 @@ export async function updateUserProfile(uid: string, patch: MutableProfilePatch)
     if (patch.coverUrl !== undefined) {
       cleanPatch.coverUrl = patch.coverUrl || null;
     }
+    if (patch.customBackgroundUrl !== undefined) {
+      cleanPatch.customBackgroundUrl = patch.customBackgroundUrl || null;
+    }
     if (patch.avatarStoragePath !== undefined) {
       cleanPatch.avatarStoragePath = patch.avatarStoragePath || null;
     }
     if (patch.coverStoragePath !== undefined) {
       cleanPatch.coverStoragePath = patch.coverStoragePath || null;
+    }
+    if (patch.customBackgroundStoragePath !== undefined) {
+      cleanPatch.customBackgroundStoragePath = patch.customBackgroundStoragePath || null;
     }
 
     try {
